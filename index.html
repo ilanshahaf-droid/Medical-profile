@@ -153,7 +153,7 @@ details.sec .txt{padding:0 13px 12px;font-size:14px;line-height:1.55;white-space
 const SB_URL='https://pznpibrlcbjpcoxagxns.supabase.co';
 const SB_KEY='sb_publishable_PdsDUQ0Sy5if_s3p5EKbJA_E_HDfTwN';
 const TABLE='med_profile';
-const APP_VER='1.5.0';
+const APP_VER='1.5.1';
 const sb=supabase.createClient(SB_URL,SB_KEY);
 
 /* Brand names common in Israel (Hebrew + English) -> active ingredient as written in US labels */
@@ -961,8 +961,32 @@ async function fdaLabel(term){
 
 /* ================= openFDA ================= */
 function trLink(txt){return 'https://translate.google.com/?sl=en&tl=iw&op=translate&text='+encodeURIComponent((txt||'').slice(0,4500))}
+/* ---- in-app translation EN -> HE: straight from the phone (Google), else through the app's server (MyMemory), cached ---- */
+const TRS=[];let trMem={};try{trMem=JSON.parse(localStorage.getItem('medprof_tr')||'{}')}catch(e){trMem={}}
+function trChunks(t,max=1500){const parts=t.split(/(?<=[.;:!?])\s+|\n+/);const out=[];let cur='';
+  for(const p of parts){if(!p)continue;if((cur+' '+p).length>max&&cur){out.push(cur);cur=''}if(p.length>max){for(let i=0;i<p.length;i+=max)out.push(p.slice(i,i+max))}else cur=cur?cur+' '+p:p}
+  if(cur)out.push(cur);return out}
+async function gtx(t){const r=await fetch('https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=iw&dt=t&q='+encodeURIComponent(t));if(!r.ok)throw new Error('g'+r.status);const j=await r.json();return(j[0]||[]).map(x=>x[0]).join('')}
+async function translateHe(text){
+  text=String(text||'').slice(0,8000);const key=text.length+':'+text.slice(0,80)+'|'+text.slice(-80);
+  if(trMem[key])return trMem[key];
+  let out;
+  try{const parts=[];for(const c of trChunks(text))parts.push(await gtx(c));out=parts.join(' ')}
+  catch(e){const {data,error}=await sb.functions.invoke('med-translate',{body:{texts:[text]}});if(error||!data||!data.he)throw new Error('translate failed');out=data.he[0]}
+  trMem[key]=out;const ks=Object.keys(trMem);if(ks.length>80)ks.slice(0,ks.length-80).forEach(k=>delete trMem[k]);
+  try{localStorage.setItem('medprof_tr',JSON.stringify(trMem))}catch(e){}
+  return out;
+}
+function trBtn(text){const i=TRS.push(text)-1;return`<button class="btn sm sec" style="margin:2px 0 8px" onclick="doTr(this,${i})">🌐 תרגום לעברית</button><div class="trOut hidden" style="direction:rtl;text-align:right;white-space:pre-wrap;line-height:1.6;font-size:15px;background:var(--priSoft);border-radius:10px;padding:10px 12px;margin-bottom:8px"></div>`}
+async function doTr(btn,i){
+  const out=btn.nextElementSibling,orig=btn.parentElement.querySelector('.txt,.origBox');
+  if(btn.dataset.done){const showHe=out.classList.contains('hidden');out.classList.toggle('hidden',!showHe);if(orig)orig.classList.toggle('hidden',showHe);btn.textContent=showHe?'🔤 הצג את המקור באנגלית':'🌐 הצג תרגום';return}
+  btn.disabled=true;btn.textContent='מתרגם…';
+  try{const he=await translateHe(TRS[i]);out.textContent=he+(TRS[i].length>8000?'\n\n(תורגם החלק הראשון של הטקסט)':'');out.classList.remove('hidden');if(orig)orig.classList.add('hidden');btn.dataset.done=1;btn.textContent='🔤 הצג את המקור באנגלית'}
+  catch(e){btn.textContent='🌐 תרגום לעברית';toast('התרגום לא הצליח – נסה שוב בעוד רגע')}
+  btn.disabled=false}
 function secHtml(title,txt,open){if(!txt)return'';
-  return `<details class="sec" ${open?'open':''}><summary>${title}</summary><div style="padding:0 13px 6px"><a class="small" href="${trLink(txt)}" target="_blank" rel="noopener">🌐 תרגום לעברית</a></div><div class="txt">${esc(txt)}</div></details>`}
+  return `<details class="sec" ${open?'open':''}><summary>${title}</summary><div style="padding:0 13px 4px">${trBtn(txt)}<div class="txt" style="padding:0">${esc(txt)}</div></div></details>`}
 async function openInfo(id){
   const m=state.meds.find(x=>x.id===id);
   sheet(`<h2>${esc(m.name)}</h2><div id="infoBody"><p class="muted">טוען מידע…</p></div>`);
@@ -1111,9 +1135,9 @@ function renderIx(){
       ${p.eff.length?`<h3>מה עלול לקרות</h3><ul style="margin:0;padding-inline-start:20px">${p.eff.map(e=>`<li>${esc(e)}</li>`).join('')}</ul>`:''}
       <h3>מה לעשות</h3><div>${S.do}</div>
       <p class="muted small" style="margin-bottom:0">מקור: העלון של ${srcs.map(esc).join(' ושל ')}${vias.length?` (ההתאמה לפי קבוצה: ${vias.map(esc).join('; ')})`:''}</p>
-      <details class="sec"><summary>הטקסט המקורי מהעלון (${p.hits.length})</summary>
-        ${p.hits.slice(0,4).map(x=>`<div class="snip" style="padding:0 13px 8px">${hl(x.s.slice(0,500),x.t)}</div>`).join('')}
-        <div style="padding:0 13px 10px"><a class="small" href="${trLink(p.hits.slice(0,4).map(x=>x.s).join(' '))}" target="_blank" rel="noopener">🌐 תרגום לעברית</a></div></details></div>`});
+      <details class="sec"><summary>מה כתוב בעלון (${p.hits.length})</summary><div style="padding:0 13px 8px">
+        ${trBtn(p.hits.slice(0,4).map(x=>x.s.slice(0,500)).join('\n\n'))}
+        <div class="origBox">${p.hits.slice(0,4).map(x=>`<div class="snip" style="margin-bottom:8px">${hl(x.s.slice(0,500),x.t)}</div>`).join('')}</div></div></details></div>`});
     if(clean.length)h+=`<details class="sec" style="background:#fff"><summary>✅ ללא אזהרה בעלונים (${clean.length})</summary><div style="padding:0 13px 10px">${clean.map(p=>`<div class="small">${esc(p.a)} + ${esc(p.b)}</div>`).join('')}</div></details>`;
     if(R.missing.length)h+=`<div class="alert info"><span class="ic">🔍</span><div class="small">לא נמצא עלון עבור: ${R.missing.map(esc).join(', ')}. תרופות אלה נבדקו רק לפי העלונים של התרופות האחרות – כדאי לבדוק אותן עם רוקח.</div></div>`;
     h+=`<p class="muted small">נבדק ב-${R.at}</p>`;
