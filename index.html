@@ -1,0 +1,688 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>הפרופיל הרפואי שלי</title>
+<meta name="theme-color" content="#0f766e">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+:root{
+  --bg:#f3f7f6;--card:#fff;--ink:#0f2a28;--muted:#5b716e;--line:#dfe8e6;
+  --pri:#0f766e;--pri2:#14b8a6;--priSoft:#e6f5f3;
+  --warn:#b45309;--warnSoft:#fff4e0;--bad:#b91c1c;--badSoft:#fde8e8;--ok:#15803d;--okSoft:#e7f6ec;
+  --r:16px;--sh:0 2px 10px rgba(15,42,40,.07);
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--ink);font-family:Rubik,system-ui,-apple-system,"Segoe UI",Arial,sans-serif;font-size:16px}
+button,input,select,textarea{font-family:inherit;font-size:16px}
+.hidden{display:none!important}
+header.top{position:sticky;top:0;z-index:20;background:linear-gradient(135deg,var(--pri),#0d9488);color:#fff;padding:calc(env(safe-area-inset-top) + 14px) 18px 14px;display:flex;align-items:center;gap:10px;box-shadow:0 2px 12px rgba(0,0,0,.12)}
+header.top h1{font-size:19px;margin:0;font-weight:600;flex:1}
+header.top .sync{font-size:12px;opacity:.85}
+main{padding:14px 14px 150px;max-width:720px;margin:0 auto}
+nav.tabs{position:fixed;bottom:0;left:0;right:0;z-index:20;background:#fff;border-top:1px solid var(--line);display:flex;padding-bottom:env(safe-area-inset-bottom)}
+nav.tabs button{flex:1;background:none;border:0;padding:9px 2px 8px;color:var(--muted);font-size:12px;display:flex;flex-direction:column;align-items:center;gap:3px;cursor:pointer}
+nav.tabs button .ic{font-size:21px;line-height:1}
+nav.tabs button.on{color:var(--pri);font-weight:600}
+.card{background:var(--card);border-radius:var(--r);box-shadow:var(--sh);padding:14px 16px;margin-bottom:12px}
+.card h2{font-size:17px;margin:0 0 10px;font-weight:600}
+.card h3{font-size:15px;margin:12px 0 6px;font-weight:600;color:var(--pri)}
+.muted{color:var(--muted);font-size:14px}
+.small{font-size:13px}
+.row{display:flex;align-items:center;gap:10px}
+.between{justify-content:space-between}
+.wrap{flex-wrap:wrap}
+.btn{text-decoration:none;border:0;border-radius:12px;padding:10px 14px;background:var(--pri);color:#fff;font-weight:500;cursor:pointer}
+.btn.sec{background:var(--priSoft);color:var(--pri)}
+.btn.ghost{background:none;color:var(--pri);padding:6px 8px}
+.btn.bad{background:var(--badSoft);color:var(--bad)}
+.btn.sm{padding:7px 11px;font-size:14px;border-radius:10px}
+.btn.block{width:100%}
+.btn:disabled{opacity:.5}
+.fab{position:fixed;left:18px;bottom:calc(76px + env(safe-area-inset-bottom));z-index:21;width:56px;height:56px;border-radius:50%;border:0;background:var(--pri);color:#fff;font-size:30px;box-shadow:0 6px 18px rgba(15,118,110,.4);cursor:pointer}
+label.f{display:block;margin:10px 0 0}
+label.f>span{display:block;font-size:13px;color:var(--muted);margin-bottom:4px}
+input,select,textarea{width:100%;border:1px solid var(--line);border-radius:11px;padding:10px 12px;background:#fbfdfd;color:var(--ink)}
+input:focus,select:focus,textarea:focus{outline:2px solid var(--pri2);border-color:transparent}
+textarea{min-height:68px;resize:vertical}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:0 10px}
+.chip{display:inline-flex;align-items:center;gap:6px;background:var(--priSoft);color:var(--pri);border-radius:999px;padding:5px 11px;font-size:14px;margin:3px 0 3px 6px}
+.chip button{border:0;background:none;color:inherit;cursor:pointer;font-size:15px;padding:0}
+.tag{display:inline-block;border-radius:8px;padding:2px 8px;font-size:12px;font-weight:500}
+.tag.ok{background:var(--okSoft);color:var(--ok)}.tag.warn{background:var(--warnSoft);color:var(--warn)}.tag.bad{background:var(--badSoft);color:var(--bad)}.tag.gray{background:#eef2f1;color:var(--muted)}
+.alert{border-radius:14px;padding:12px 14px;margin-bottom:12px;display:flex;gap:10px;align-items:flex-start}
+.alert.warn{background:var(--warnSoft);color:#7c3a06}.alert.bad{background:var(--badSoft);color:#7f1d1d}.alert.info{background:var(--priSoft);color:#134e4a}
+.alert .ic{font-size:20px;line-height:1.2}
+.med{display:flex;gap:12px;align-items:flex-start}
+.med .pill{width:42px;height:42px;border-radius:12px;background:var(--priSoft);display:grid;place-items:center;font-size:22px;flex:none}
+.med .body{flex:1;min-width:0}
+.med .name{font-weight:600;font-size:16px}
+.med .sub{color:var(--muted);font-size:13px;margin-top:2px}
+.stockbar{height:7px;border-radius:9px;background:#e8efee;overflow:hidden;margin-top:8px}
+.stockbar i{display:block;height:100%;border-radius:9px;background:var(--ok)}
+.dose{display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}
+.dose:last-child{border-bottom:0}
+.dose .t{font-weight:600;width:52px;font-variant-numeric:tabular-nums}
+.dose .n{flex:1}
+.check{width:38px;height:38px;border-radius:50%;border:2px solid var(--line);background:#fff;font-size:18px;color:#fff;cursor:pointer;flex:none}
+.check.on{background:var(--ok);border-color:var(--ok)}
+.sheetbg{position:fixed;inset:0;background:rgba(10,30,28,.45);z-index:40;display:flex;align-items:flex-end;justify-content:center}
+.sheet{background:#fff;width:100%;max-width:720px;max-height:92vh;overflow:auto;border-radius:22px 22px 0 0;padding:16px 18px calc(22px + env(safe-area-inset-bottom))}
+.sheet .grab{width:44px;height:5px;border-radius:5px;background:#d5dfdd;margin:0 auto 10px}
+.sheet h2{margin:0 0 6px;font-size:19px}
+.days{display:flex;gap:6px;flex-wrap:wrap;margin-top:4px}
+.days label{flex:1;min-width:38px}
+.days input{display:none}
+.days span{display:block;text-align:center;border:1px solid var(--line);border-radius:10px;padding:8px 0;font-size:14px;cursor:pointer}
+.days input:checked+span{background:var(--pri);color:#fff;border-color:var(--pri)}
+details.sec{border:1px solid var(--line);border-radius:12px;margin:8px 0;overflow:hidden}
+details.sec summary{padding:11px 13px;font-weight:500;cursor:pointer;list-style:none;display:flex;justify-content:space-between}
+details.sec summary::after{content:"▾";color:var(--muted)}
+details.sec[open] summary::after{content:"▴"}
+details.sec .txt{padding:0 13px 12px;font-size:14px;line-height:1.55;white-space:pre-wrap;direction:ltr;text-align:left;max-height:340px;overflow:auto}
+.hit{background:#fff1b8;border-radius:3px}
+.ix{border-right:4px solid var(--warn);background:#fffaf2;border-radius:12px;padding:10px 12px;margin:8px 0}
+.ix .snip{direction:ltr;text-align:left;font-size:13px;line-height:1.5;color:#3b3b3b;margin-top:6px}
+.login{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px}
+.login .card{max-width:400px;width:100%;padding:26px 22px}
+.logo{font-size:46px;text-align:center}
+.toast{position:fixed;bottom:calc(140px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);background:#123;color:#fff;padding:10px 16px;border-radius:12px;z-index:60;font-size:14px;max-width:90vw}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;font-size:15px}
+.kv b{color:var(--muted);font-weight:500}
+.disc{font-size:12.5px;color:var(--muted);line-height:1.5}
+#printCard{display:none}
+@media print{
+  body>*:not(#printCard){display:none!important}
+  #printCard{display:block!important;padding:10mm;font-size:12pt}
+  #printCard table{width:100%;border-collapse:collapse}
+  #printCard td,#printCard th{border:1px solid #999;padding:4px 6px;text-align:right}
+}
+</style>
+</head>
+<body>
+
+<!-- LOGIN -->
+<div id="loginView" class="login hidden">
+  <div class="card">
+    <div class="logo">🩺</div>
+    <h2 style="text-align:center;margin:6px 0 4px">הפרופיל הרפואי שלי</h2>
+    <p class="muted" style="text-align:center;margin:0 0 16px">המידע הרפואי והתרופות שלך, במקום אחד ומאובטח</p>
+    <button class="btn block" id="gBtn" style="background:#fff;color:#222;border:1px solid var(--line)">התחבר עם Google</button>
+    <div class="muted small" style="text-align:center;margin:14px 0 4px">או עם אימייל וסיסמה</div>
+    <label class="f"><span>אימייל</span><input id="email" type="email" autocomplete="email" dir="ltr"></label>
+    <label class="f"><span>סיסמה</span><input id="pass" type="password" autocomplete="current-password" dir="ltr"></label>
+    <div class="row" style="margin-top:14px">
+      <button class="btn" style="flex:1" id="inBtn">כניסה</button>
+      <button class="btn sec" style="flex:1" id="upBtn">הרשמה</button>
+    </div>
+    <p id="loginMsg" class="muted small" style="text-align:center"></p>
+  </div>
+</div>
+
+<!-- APP -->
+<div id="appView" class="hidden">
+  <header class="top">
+    <span style="font-size:24px">🩺</span>
+    <h1 id="hdrTitle">היום</h1>
+    <span class="sync" id="syncState"></span>
+  </header>
+  <main id="main"></main>
+  <button class="fab hidden" id="fab" aria-label="הוספת תרופה">+</button>
+  <nav class="tabs">
+    <button data-tab="today" class="on"><span class="ic">📅</span>היום</button>
+    <button data-tab="meds"><span class="ic">💊</span>תרופות</button>
+    <button data-tab="ix"><span class="ic">⚠️</span>התנגשויות</button>
+    <button data-tab="profile"><span class="ic">👤</span>פרופיל</button>
+  </nav>
+</div>
+
+<div id="sheetRoot"></div>
+<div id="printCard"></div>
+
+<script>
+/* ================= CONFIG ================= */
+const SB_URL='https://pznpibrlcbjpcoxagxns.supabase.co';
+const SB_KEY='sb_publishable_PdsDUQ0Sy5if_s3p5EKbJA_E_HDfTwN';
+const TABLE='med_profile';
+const APP_VER='1.0.0';
+const sb=supabase.createClient(SB_URL,SB_KEY);
+
+/* Hebrew / Israeli brand names -> active ingredient (English, as in US labels) */
+const HEB_MAP={
+ 'אקמול':'acetaminophen','פרצטמול':'acetaminophen','דקסמול':'acetaminophen','פנדול':'acetaminophen','טיילנול':'acetaminophen',
+ 'נורופן':'ibuprofen','אדוויל':'ibuprofen','אדויל':'ibuprofen','איבופרופן':'ibuprofen',
+ 'נפרוקסן':'naproxen','נקסין':'naproxen','וולטרן':'diclofenac','אבייר':'diclofenac','ארקוקסיה':'etoricoxib','סלברקס':'celecoxib',
+ 'אופטלגין':'dipyrone','דיפירון':'dipyrone',
+ 'אספירין':'aspirin','מיקרופירין':'aspirin','קרטיה':'aspirin',
+ 'קומדין':'warfarin','אליקוויס':'apixaban','קסרלטו':'rivaroxaban','פרדקסה':'dabigatran','ליקסיאנה':'edoxaban',
+ 'פלביקס':'clopidogrel','בריליקה':'ticagrelor',
+ 'אומפרדקס':'omeprazole','לוסק':'omeprazole','אומפרזול':'omeprazole','נקסיום':'esomeprazole','קונטרולוק':'pantoprazole','פמוטידין':'famotidine',
+ 'ליפיטור':'atorvastatin','טורבה':'atorvastatin','סימוביל':'simvastatin','סימבסטטין':'simvastatin','קרסטור':'rosuvastatin','קרסטיב':'rosuvastatin',
+ 'גלוקופאז':"metformin",'גלוקומין':'metformin','מטפורמין':'metformin','ג׳נואט':'sitagliptin and metformin','ג׳נוביה':'sitagliptin','ג\'נוביה':'sitagliptin','ג\'רדיאנס':'empagliflozin','ג׳רדיאנס':'empagliflozin','פורסיגה':'dapagliflozin','אוזמפיק':'semaglutide',
+ 'אלטרוקסין':'levothyroxine','יוטירוקס':'levothyroxine','אוטירוקס':'levothyroxine',
+ 'נורבסק':'amlodipine','אמלודיפין':'amlodipine','טריטייס':'ramipril','רמיפריל':'ramipril','קוזאר':'losartan','לוסרטן':'losartan','דיובן':'valsartan','אנלפריל':'enalapril',
+ 'נורמיטן':'atenolol','לופרסור':'metoprolol','פרופרנולול':'propranolol','דרלין':'propranolol','קרבדילול':'carvedilol','ביסופרולול':'bisoprolol',
+ 'פוסיד':'furosemide','לסיקס':'furosemide','דיסותיאזיד':'hydrochlorothiazide','אלדקטון':'spironolactone',
+ 'פרוזק':'fluoxetine','פלואוקסטין':'fluoxetine','ציפרלקס':'escitalopram','אסציטלופרם':'escitalopram','סרטרלין':'sertraline','לוסטרל':'sertraline','זולופט':'sertraline','סרוקסט':'paroxetine','פקסט':'paroxetine','ציפרמיל':'citalopram','ונלפקסין':'venlafaxine','איפקסור':'venlafaxine','סימבלטה':'duloxetine','רמרון':'mirtazapine','וולבוטרין':'bupropion','טרזודון':'trazodone',
+ 'ריטלין':'methylphenidate','קונצרטה':'methylphenidate','מתילפנידאט':'methylphenidate','וויואנס':'lisdexamfetamine','ויואנס':'lisdexamfetamine','אטנט':'atomoxetine','סטרטרה':'atomoxetine',
+ 'קלונקס':'clonazepam','ריבוטריל':'clonazepam','וליום':'diazepam','אסיוול':'diazepam','לוריוואן':'lorazepam','לוסטאר':'clonazepam','בונדורמין':'brotizolam','סטילנוקס':'zolpidem','זולפידם':'zolpidem',
+ 'ריספרדל':'risperidone','זיפרקסה':'olanzapine','סרוקוול':'quetiapine','אביליפיי':'aripiprazole','ליתיום':'lithium','למיקטל':'lamotrigine','דפלפט':'valproic acid','טגרטול':'carbamazepine','ליריקה':'pregabalin','נוירונטין':'gabapentin','קפרה':'levetiracetam','טופמקס':'topiramate',
+ 'אוגמנטין':'amoxicillin and clavulanate potassium','מוקסיפן':'amoxicillin','מוקסיווית':'amoxicillin','אמוקסיצילין':'amoxicillin','רוקסו':'roxithromycin','אזניל':'azithromycin','זיטרומקס':'azithromycin','ציפרו':'ciprofloxacin','ציפרלט':'ciprofloxacin','קפלקס':'cephalexin','דוקסילין':'doxycycline',
+ 'סינגולייר':'montelukast','מונטלוקאסט':'montelukast','ונטולין':'albuterol','סימביקורט':'budesonide and formoterol','טלפסט':'fexofenadine','אריוס':'desloratadine','לורטדין':'loratadine','קלריטין':'loratadine','זירטק':'cetirizine',
+ 'פרדניזון':'prednisone','דקסמתזון':'dexamethasone','מדרול':'methylprednisolone',
+ 'אלופורינול':'allopurinol','זילופרים':'allopurinol','קולכיצין':'colchicine','מטוטרקסט':'methotrexate',
+ 'טרמדקס':'tramadol','טרמדול':'tramadol','פרקוסט':'oxycodone and acetaminophen','אוקסיקונטין':'oxycodone',
+ 'ויאגרה':'sildenafil','סיאליס':'tadalafil','אומניק':'tamsulosin','פרוסקאר':'finasteride',
+ 'ויטמין D':'cholecalciferol','ויטמין די':'cholecalciferol','חומצה פולית':'folic acid','ברזל':'ferrous sulfate'
+};
+const CLASS_SYN={
+ 'nonsteroidal anti-inflammatory drug':['nsaid','nsaids','nonsteroidal anti-inflammatory','non-steroidal anti-inflammatory'],
+ 'selective serotonin reuptake inhibitor':['ssri','ssris','selective serotonin reuptake inhibitor','serotonergic'],
+ 'serotonin and norepinephrine reuptake inhibitor':['snri','snris','serotonergic'],
+ 'platelet aggregation inhibitor':['antiplatelet','platelet inhibitor','platelet aggregation inhibitor'],
+ 'p2y12 platelet inhibitor':['antiplatelet','p2y12'],
+ 'vitamin k antagonist':['anticoagulant','anticoagulants','anticoagulation','blood thinner','thinning the blood','vitamin k antagonist'],
+ 'factor xa inhibitor':['anticoagulant','anticoagulants','anticoagulation','blood thinner','thinning the blood','factor xa inhibitor'],
+ 'direct thrombin inhibitor':['anticoagulant','anticoagulants','anticoagulation','blood thinner','thinning the blood',],
+ 'benzodiazepine':['benzodiazepine','benzodiazepines','cns depressant','cns depressants'],
+ 'opioid agonist':['opioid','opioids','cns depressant','cns depressants'],
+ 'hmg-coa reductase inhibitor':['statin','statins','hmg-coa reductase inhibitor'],
+ 'proton pump inhibitor':['proton pump inhibitor','proton pump inhibitors','ppi','ppis'],
+ 'angiotensin converting enzyme inhibitor':['ace inhibitor','ace inhibitors'],
+ 'angiotensin 2 receptor blocker':['angiotensin receptor blocker','angiotensin receptor blockers','arb','arbs'],
+ 'beta adrenergic blocker':['beta-blocker','beta-blockers','beta blocker','beta blockers','beta-adrenergic blocking'],
+ 'calcium channel blocker':['calcium channel blocker','calcium channel blockers'],
+ 'loop diuretic':['diuretic','diuretics','loop diuretic'],
+ 'thiazide diuretic':['diuretic','diuretics','thiazide'],
+ 'aldosterone antagonist':['potassium-sparing','aldosterone antagonist','potassium supplements'],
+ 'corticosteroid':['corticosteroid','corticosteroids'],
+ 'central nervous system stimulant':['cns stimulant','stimulants','sympathomimetic'],
+ 'atypical antipsychotic':['antipsychotic','antipsychotics'],
+ 'biguanide':['biguanide'],
+ 'sulfonylurea':['sulfonylurea','sulfonylureas','insulin secretagogue'],
+ 'sodium-glucose cotransporter 2 inhibitor':['sglt2 inhibitor','sglt2 inhibitors'],
+ 'macrolide antimicrobial':['macrolide','macrolides'],
+ 'fluoroquinolone antibacterial':['fluoroquinolone','fluoroquinolones','quinolone'],
+ 'l-thyroxine':['thyroid hormone','thyroid hormones','levothyroxine'],
+ 'anti-epileptic agent':['antiepileptic','anticonvulsant','anticonvulsants'],
+ 'phosphodiesterase 5 inhibitor':['pde5 inhibitor','pde5 inhibitors','phosphodiesterase']
+};
+const DAYS_HE=['א׳','ב׳','ג׳','ד׳','ה׳','ו׳','ש׳'];
+const BLOOD=['','A+','A-','B+','B-','AB+','AB-','O+','O-'];
+
+/* ================= STATE ================= */
+let user=null, state=null, tab='today', saveTimer=null, fdaCache={};
+const LS=()=> 'medprof_'+(user?user.id:'anon');
+function blank(){return{profile:{allergies:[],conditions:[]},meds:[],log:{},updatedAt:0}}
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid=()=>Math.random().toString(36).slice(2,10)+Date.now().toString(36);
+const pad=n=>String(n).padStart(2,'0');
+const dkey=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+const fmtDate=d=>pad(d.getDate())+'/'+pad(d.getMonth()+1)+'/'+d.getFullYear();
+const num=v=>{const n=parseFloat(v);return isFinite(n)?n:0};
+function toast(m){const t=document.createElement('div');t.className='toast';t.textContent=m;document.body.appendChild(t);setTimeout(()=>t.remove(),2600)}
+try{fdaCache=JSON.parse(localStorage.getItem('medprof_fda')||'{}')}catch(e){fdaCache={}}
+
+/* ================= AUTH ================= */
+async function init(){
+  if('serviceWorker' in navigator){navigator.serviceWorker.register('sw.js').catch(()=>{})}
+  const {data:{session}}=await sb.auth.getSession();
+  sb.auth.onAuthStateChange((ev,s)=>{ if(ev==='SIGNED_IN'&&s&&(!user||user.id!==s.user.id)){user=s.user;startApp()} if(ev==='SIGNED_OUT'){user=null;showLogin()} });
+  if(session){user=session.user;startApp()}else showLogin();
+}
+function showLogin(){$('#appView').classList.add('hidden');$('#loginView').classList.remove('hidden')}
+$('#gBtn').onclick=()=>sb.auth.signInWithOAuth({provider:'google',options:{redirectTo:location.origin+location.pathname}});
+$('#inBtn').onclick=async()=>{const {error}=await sb.auth.signInWithPassword({email:$('#email').value.trim(),password:$('#pass').value});if(error)$('#loginMsg').textContent='שגיאה: '+error.message};
+$('#upBtn').onclick=async()=>{const {error}=await sb.auth.signUp({email:$('#email').value.trim(),password:$('#pass').value,options:{emailRedirectTo:location.origin+location.pathname}});$('#loginMsg').textContent=error?'שגיאה: '+error.message:'נשלח אליך מייל לאישור ההרשמה'};
+
+async function startApp(){
+  $('#loginView').classList.add('hidden');$('#appView').classList.remove('hidden');
+  let local=null;try{local=JSON.parse(localStorage.getItem(LS()))}catch(e){}
+  state=local||blank();
+  render();
+  setSync('טוען…');
+  const {data,error}=await sb.from(TABLE).select('data,updated_at').eq('user_id',user.id).maybeSingle();
+  if(error){setSync('לא מחובר לענן');return}
+  if(data&&data.data){
+    const cloud=data.data;
+    if(!local||(cloud.updatedAt||0)>=(local.updatedAt||0)){
+      if(local&&local.meds&&local.meds.length&&(cloud.meds||[]).length<local.meds.length){
+        localStorage.setItem(LS()+'_backup_'+Date.now(),JSON.stringify(local));
+      }
+      state=Object.assign(blank(),cloud);
+      localStorage.setItem(LS(),JSON.stringify(state));
+    }else{pushCloud()}
+  }else if(local){pushCloud()}
+  setSync('✓ מסונכרן');
+  render();
+  checkNotify();
+}
+function setSync(t){$('#syncState').textContent=t}
+function save(){
+  state.updatedAt=Date.now();
+  localStorage.setItem(LS(),JSON.stringify(state));
+  setSync('שומר…');
+  clearTimeout(saveTimer);saveTimer=setTimeout(pushCloud,900);
+}
+async function pushCloud(){
+  const {error}=await sb.from(TABLE).upsert({user_id:user.id,data:state,updated_at:new Date().toISOString()});
+  setSync(error?'⚠ לא נשמר בענן':'✓ מסונכרן');
+}
+
+/* ================= STOCK LOGIC ================= */
+function medDoseDays(m){return m.freq==='weekly'?(m.days||[]):[0,1,2,3,4,5,6]}
+function dailyUse(m){
+  if(m.freq==='prn')return 0;
+  const perDay=num(m.dose)*(m.times||[]).length;
+  return perDay*medDoseDays(m).length/7;
+}
+function estStock(m){
+  const base=num(m.stock);
+  if(m.freq==='prn'||!m.stockAt)return base;
+  const from=new Date(m.stockAt), now=new Date();
+  let used=0, d=new Date(from.getFullYear(),from.getMonth(),from.getDate());
+  const days=medDoseDays(m);
+  for(let i=0;i<800&&d<=now;i++){
+    if(days.includes(d.getDay())){
+      for(const t of (m.times||[])){
+        const [h,mi]=t.split(':').map(Number);
+        const dt=new Date(d.getFullYear(),d.getMonth(),d.getDate(),h,mi);
+        if(dt>from&&dt<=now)used+=num(m.dose);
+      }
+    }
+    d.setDate(d.getDate()+1);
+  }
+  return Math.max(0,Math.round((base-used)*10)/10);
+}
+function stockInfo(m){
+  const s=estStock(m), du=dailyUse(m);
+  if(m.freq==='prn'){
+    const th=num(m.alertPills||5);
+    return{s,days:null,low:m.stock!==''&&m.stock!=null&&s<=th,out:s<=0&&m.stock!==''&&m.stock!=null,runout:null};
+  }
+  if(!du||m.stock===''||m.stock==null)return{s,days:null,low:false,out:false,runout:null};
+  const days=s/du;const run=new Date();run.setDate(run.getDate()+Math.floor(days));
+  return{s,days,low:days<=num(m.alertDays||7),out:s<=0,runout:run};
+}
+function lowMeds(){return state.meds.filter(m=>m.active!==false&&stockInfo(m).low)}
+
+/* ================= NOTIFICATIONS ================= */
+async function checkNotify(){
+  const low=lowMeds(); if(!low.length)return;
+  if(!('Notification' in window)||Notification.permission!=='granted')return;
+  const k='medprof_notified_'+dkey(new Date()); if(localStorage.getItem(k))return;
+  localStorage.setItem(k,'1');
+  const body=low.map(m=>m.name+' – '+stockLine(m)).join('\n');
+  try{const reg=await navigator.serviceWorker.getRegistration();if(reg)reg.showNotification('צריך לחדש מלאי תרופות',{body,icon:'icon-192.png',dir:'rtl',lang:'he'});else new Notification('צריך לחדש מלאי תרופות',{body})}catch(e){}
+}
+function stockLine(m){
+  const i=stockInfo(m);
+  if(m.stock===''||m.stock==null)return'מלאי לא הוזן';
+  if(i.out)return'נגמר המלאי';
+  if(i.days!=null)return`נשארו ${fmtN(i.s)} (≈${Math.floor(i.days)} ימים)`;
+  return`נשארו ${fmtN(i.s)}`;
+}
+const fmtN=n=>Number.isInteger(n)?n:n.toFixed(1);
+function icsFor(m){
+  const i=stockInfo(m); if(!i.runout)return toast('אין תאריך צפוי לסיום המלאי');
+  const d=new Date(i.runout);d.setDate(d.getDate()-num(m.alertDays||7)); if(d<new Date())d.setTime(Date.now()+864e5);
+  const ds=d.getFullYear()+pad(d.getMonth()+1)+pad(d.getDate());
+  const ics=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//MedProfile//HE','BEGIN:VEVENT','UID:'+uid()+'@medprofile','DTSTAMP:'+new Date().toISOString().replace(/[-:]/g,'').split('.')[0]+'Z',
+   'DTSTART:'+ds+'T090000','DTEND:'+ds+'T091500','SUMMARY:לחדש מרשם/מלאי: '+m.name,'DESCRIPTION:המלאי צפוי להיגמר בתאריך '+fmtDate(i.runout),'BEGIN:VALARM','TRIGGER:PT0M','ACTION:DISPLAY','DESCRIPTION:לחדש מלאי','END:VALARM','END:VEVENT','END:VCALENDAR'].join('\r\n');
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([ics],{type:'text/calendar'}));a.download='refill-'+m.id+'.ics';a.click();
+}
+
+/* ================= RENDER ================= */
+const TITLES={today:'היום',meds:'הטיפול התרופתי שלי',ix:'בדיקת התנגשויות',profile:'הפרופיל הרפואי'};
+document.querySelectorAll('nav.tabs button').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;render();window.scrollTo(0,0)});
+$('#fab').onclick=()=>openMedForm();
+function render(){
+  if(!state)return;
+  document.querySelectorAll('nav.tabs button').forEach(b=>b.classList.toggle('on',b.dataset.tab===tab));
+  $('#hdrTitle').textContent=TITLES[tab];
+  $('#fab').classList.toggle('hidden',tab!=='meds');
+  ({today:renderToday,meds:renderMeds,ix:renderIx,profile:renderProfile})[tab]();
+}
+function alertsHtml(){
+  const low=lowMeds();
+  let h='';
+  if(low.length){
+    h+=`<div class="alert warn"><span class="ic">📦</span><div><b>צריך לחדש מלאי</b><div class="small">${low.map(m=>`${esc(m.name)} – ${stockLine(m)}`).join('<br>')}</div>
+    <button class="btn sm sec" style="margin-top:8px" onclick="tab='meds';render()">למעבר לתרופות</button></div></div>`;
+    if('Notification' in window&&Notification.permission==='default')
+      h+=`<div class="alert info"><span class="ic">🔔</span><div class="small">אפשר לקבל התראה בטלפון כשהמלאי נמוך. <button class="btn sm" onclick="askNotif()">הפעלת התראות</button></div></div>`;
+  }
+  const allergyHits=allergyConflicts();
+  if(allergyHits.length)h+=`<div class="alert bad"><span class="ic">🚫</span><div><b>אזהרת אלרגיה</b><div class="small">${allergyHits.map(esc).join('<br>')}</div></div></div>`;
+  return h;
+}
+async function askNotif(){const p=await Notification.requestPermission();if(p==='granted'){localStorage.removeItem('medprof_notified_'+dkey(new Date()));checkNotify();toast('ההתראות הופעלו')}render()}
+
+function renderToday(){
+  const now=new Date(), dk=dkey(now), wd=now.getDay();
+  const active=state.meds.filter(m=>m.active!==false);
+  const doses=[];
+  active.forEach(m=>{if(m.freq!=='prn'&&medDoseDays(m).includes(wd))(m.times||[]).forEach(t=>doses.push({m,t}))});
+  doses.sort((a,b)=>a.t.localeCompare(b.t));
+  const prn=active.filter(m=>m.freq==='prn');
+  const taken=doses.filter(d=>state.log[dk+'|'+d.m.id+'|'+d.t]).length;
+  let h=alertsHtml();
+  h+=`<div class="card"><div class="row between"><h2 style="margin:0">${['יום ראשון','יום שני','יום שלישי','יום רביעי','יום חמישי','יום שישי','שבת'][wd]}, ${fmtDate(now)}</h2>
+  ${doses.length?`<span class="tag ${taken===doses.length?'ok':'gray'}">${taken}/${doses.length} נלקחו</span>`:''}</div>`;
+  if(!doses.length)h+=`<p class="muted">${active.length?'אין תרופות קבועות להיום.':'עוד לא הוספת תרופות. עבור ללשונית "תרופות" ולחץ +'}</p>`;
+  doses.forEach(d=>{const k=dk+'|'+d.m.id+'|'+d.t,on=!!state.log[k];
+    h+=`<div class="dose"><span class="t">${d.t}</span><div class="n"><div style="font-weight:500">${esc(d.m.name)} ${d.m.strength?`<span class="muted small">${esc(d.m.strength)}</span>`:''}</div>
+    <div class="muted small">${fmtN(num(d.m.dose))} ${esc(d.m.unit||'כדורים')}${d.m.howTo?' · '+esc(d.m.howTo):''}</div></div>
+    <button class="check ${on?'on':''}" onclick="toggleTaken('${k}')">${on?'✓':''}</button></div>`});
+  h+='</div>';
+  if(prn.length){h+=`<div class="card"><h2>לפי הצורך</h2>`;
+    prn.forEach(m=>{const cnt=Object.keys(state.log).filter(k=>k.startsWith(dk+'|'+m.id+'|prn')).length;
+      h+=`<div class="dose"><div class="n"><div style="font-weight:500">${esc(m.name)}</div><div class="muted small">${cnt?`נלקח היום ${cnt} פעמים · `:''}${stockLine(m)}</div></div>
+      <button class="btn sm sec" onclick="takePrn('${m.id}')">לקחתי עכשיו</button></div>`});
+    h+='</div>'}
+  h+=`<p class="disc">המלאי מתעדכן אוטומטית לפי לוח הנטילה שהגדרת. סימון "נלקח" הוא למעקב בלבד.</p>`;
+  $('#main').innerHTML=h;
+}
+function toggleTaken(k){if(state.log[k])delete state.log[k];else state.log[k]=Date.now();pruneLog();save();render()}
+function takePrn(id){const m=state.meds.find(x=>x.id===id);const dk=dkey(new Date());state.log[dk+'|'+id+'|prn'+Date.now()]=Date.now();
+  if(m.stock!==''&&m.stock!=null)m.stock=Math.max(0,num(m.stock)-num(m.dose||1));save();render();toast('נרשם ✓')}
+function pruneLog(){const lim=new Date();lim.setDate(lim.getDate()-90);const lk=dkey(lim);for(const k in state.log)if(k.slice(0,10)<lk)delete state.log[k]}
+
+function scheduleText(m){
+  if(m.freq==='prn')return'לפי הצורך';
+  const t=(m.times||[]).join(', ');
+  const d=m.freq==='weekly'?' · ימים '+(m.days||[]).map(x=>DAYS_HE[x]).join(' '):' · כל יום';
+  return `${fmtN(num(m.dose))} ${m.unit||'כדורים'} ב-${t||'—'}${d}`;
+}
+function renderMeds(){
+  let h=alertsHtml();
+  const act=state.meds.filter(m=>m.active!==false), old=state.meds.filter(m=>m.active===false);
+  if(!state.meds.length)h+=`<div class="card" style="text-align:center"><div style="font-size:40px">💊</div><p>עוד אין תרופות ברשימה.</p><button class="btn" onclick="openMedForm()">הוספת תרופה ראשונה</button></div>`;
+  const card=m=>{const i=stockInfo(m);let cls='ok',pct=100;
+    if(i.days!=null){pct=Math.min(100,i.days/30*100);cls=i.out?'bad':i.low?'warn':'ok'}
+    else if(m.freq==='prn'&&m.stock!==''&&m.stock!=null){cls=i.out?'bad':i.low?'warn':'ok';pct=Math.min(100,i.s/20*100)}
+    const col={ok:'var(--ok)',warn:'#f59e0b',bad:'var(--bad)'}[cls];
+    return `<div class="card"><div class="med"><div class="pill">💊</div><div class="body">
+      <div class="row between"><div class="name">${esc(m.name)} ${m.strength?`<span class="muted small">${esc(m.strength)}</span>`:''}</div>
+      ${m.stock===''||m.stock==null?'<span class="tag gray">אין מלאי</span>':`<span class="tag ${cls}">${i.out?'נגמר':i.low?'מלאי נמוך':'מלאי תקין'}</span>`}</div>
+      <div class="sub">${scheduleText(m)}</div>
+      ${m.purpose?`<div class="sub">🎯 ${esc(m.purpose)}</div>`:''}
+      ${m.ingredient?`<div class="sub" dir="ltr" style="text-align:right">${esc(m.ingredient)}</div>`:''}
+      ${m.stock!==''&&m.stock!=null?`<div class="stockbar"><i style="width:${Math.max(4,pct)}%;background:${col}"></i></div>
+      <div class="sub">${stockLine(m)}${i.runout?` · צפוי להיגמר ב-${fmtDate(i.runout)}`:''}</div>`:''}
+      <div class="row wrap" style="margin-top:10px;gap:6px">
+        <button class="btn sm sec" onclick="openRefill('${m.id}')">📦 מילוי מלאי</button>
+        <button class="btn sm sec" onclick="openInfo('${m.id}')">ℹ️ מידע</button>
+        <button class="btn sm ghost" onclick="openMedForm('${m.id}')">✏️ עריכה</button>
+      </div></div></div></div>`};
+  h+=act.map(card).join('');
+  if(old.length)h+=`<details class="sec" style="background:#fff"><summary>תרופות שהופסקו (${old.length})</summary><div style="padding:0 10px">${old.map(card).join('')}</div></details>`;
+  $('#main').innerHTML=h;
+}
+
+/* ================= SHEETS ================= */
+function sheet(html){
+  $('#sheetRoot').innerHTML=`<div class="sheetbg" onclick="if(event.target===this)closeSheet()"><div class="sheet"><div class="grab"></div>${html}</div></div>`;
+  document.body.style.overflow='hidden';
+}
+function closeSheet(){$('#sheetRoot').innerHTML='';document.body.style.overflow=''}
+let formTimes=[];
+function openMedForm(id){
+  const m=id?state.meds.find(x=>x.id===id):{id:'',name:'',ingredient:'',strength:'',dose:1,unit:'כדורים',freq:'daily',times:['08:00'],days:[0,1,2,3,4,5,6],howTo:'',purpose:'',doctor:'',startDate:dkey(new Date()),wanted:'',sideFx:'',stock:'',alertDays:7,alertPills:5,active:true};
+  formTimes=[...(m.times||[])];
+  sheet(`<h2>${id?'עריכת תרופה':'תרופה חדשה'}</h2>
+  <label class="f"><span>שם התרופה *</span><input id="fName" value="${esc(m.name)}" placeholder="למשל: אקמול"></label>
+  <label class="f"><span>חומר פעיל באנגלית (למידע ולבדיקת התנגשויות)</span>
+   <div class="row"><input id="fIng" dir="ltr" value="${esc(m.ingredient)}" placeholder="e.g. acetaminophen"><button class="btn sm sec" style="flex:none" onclick="lookupIng()">חיפוש</button></div></label>
+  <div id="ingMsg" class="muted small"></div>
+  <div class="grid2">
+   <label class="f"><span>חוזק</span><input id="fStr" value="${esc(m.strength)}" placeholder='500 מ"ג'></label>
+   <label class="f"><span>כמות בכל נטילה</span><div class="row"><input id="fDose" type="number" step="0.25" min="0" value="${esc(m.dose)}" style="width:45%">
+     <select id="fUnit" style="width:55%">${['כדורים','קפסולות','מ"ל','טיפות','שאיפות','יחידות','זריקות','מדבקות'].map(u=>`<option ${u===m.unit?'selected':''}>${u}</option>`).join('')}</select></div></label>
+  </div>
+  <label class="f"><span>תדירות</span><select id="fFreq" onchange="freqUi()">
+   <option value="daily" ${m.freq==='daily'?'selected':''}>כל יום</option><option value="weekly" ${m.freq==='weekly'?'selected':''}>בימים מסוימים בשבוע</option><option value="prn" ${m.freq==='prn'?'selected':''}>לפי הצורך</option></select></label>
+  <div id="daysBox"><label class="f"><span>ימים</span></label><div class="days">${DAYS_HE.map((d,i)=>`<label><input type="checkbox" value="${i}" ${(m.days||[]).includes(i)?'checked':''}><span>${d}</span></label>`).join('')}</div></div>
+  <div id="timesBox"><label class="f"><span>שעות נטילה</span></label><div id="timesChips"></div>
+   <div class="row" style="margin-top:6px"><input type="time" id="fTime" value="20:00" style="width:auto;flex:1"><button class="btn sm sec" onclick="addTime()">הוספת שעה</button></div></div>
+  <label class="f"><span>הוראות נטילה</span><input id="fHow" value="${esc(m.howTo)}" placeholder="למשל: אחרי האוכל, עם כוס מים"></label>
+  <label class="f"><span>למה אני לוקח את התרופה</span><input id="fPur" value="${esc(m.purpose)}" placeholder="למשל: לחץ דם"></label>
+  <div class="grid2">
+   <label class="f"><span>רופא מטפל</span><input id="fDoc" value="${esc(m.doctor)}"></label>
+   <label class="f"><span>תאריך התחלה</span><input id="fStart" type="date" value="${esc(m.startDate)}"></label>
+  </div>
+  <label class="f"><span>ההשפעה הרצויה שאני מרגיש</span><textarea id="fWant">${esc(m.wanted)}</textarea></label>
+  <label class="f"><span>תופעות לוואי שאני חווה</span><textarea id="fSide">${esc(m.sideFx)}</textarea></label>
+  <h3>מלאי</h3>
+  <div class="grid2">
+   <label class="f"><span>כמה יש לי עכשיו</span><input id="fStock" type="number" step="0.5" min="0" value="${m.stock===''||m.stock==null?'':esc(estStock(m))}" placeholder="מספר כדורים"></label>
+   <label class="f" id="alDaysBox"><span>להתריע כשנשארים (ימים)</span><input id="fAlD" type="number" min="0" value="${esc(m.alertDays??7)}"></label>
+   <label class="f hidden" id="alPillsBox"><span>להתריע מתחת ל- (כדורים)</span><input id="fAlP" type="number" min="0" value="${esc(m.alertPills??5)}"></label>
+  </div>
+  <label class="row" style="margin-top:12px;gap:8px"><input type="checkbox" id="fAct" style="width:auto" ${m.active!==false?'checked':''}> <span>אני לוקח את התרופה כרגע</span></label>
+  <div class="row" style="margin-top:16px"><button class="btn" style="flex:1" onclick="saveMed('${m.id}')">שמירה</button>
+  ${id?`<button class="btn bad" onclick="delMed('${m.id}')">מחיקה</button>`:''}<button class="btn sec" onclick="closeSheet()">ביטול</button></div>`);
+  renderTimes();freqUi();
+  $('#fName').addEventListener('input',()=>{const g=guessIng($('#fName').value);if(g&&!$('#fIng').value){$('#fIng').value=g;$('#ingMsg').textContent='החומר הפעיל מולא אוטומטית – אפשר לתקן'}});
+}
+function guessIng(name){name=(name||'').trim();if(!name)return'';
+  if(HEB_MAP[name])return HEB_MAP[name];
+  for(const k in HEB_MAP)if(name.startsWith(k)||name.includes(k))return HEB_MAP[k];
+  if(/^[a-z\s\-]+$/i.test(name))return name.toLowerCase();return''}
+function renderTimes(){$('#timesChips').innerHTML=formTimes.sort().map((t,i)=>`<span class="chip">${t}<button onclick="formTimes.splice(${i},1);renderTimes()">✕</button></span>`).join('')||'<span class="muted small">לא נבחרו שעות</span>'}
+function addTime(){const t=$('#fTime').value;if(t&&!formTimes.includes(t)){formTimes.push(t);renderTimes()}}
+function freqUi(){const f=$('#fFreq').value;$('#daysBox').classList.toggle('hidden',f!=='weekly');$('#timesBox').classList.toggle('hidden',f==='prn');
+  $('#alDaysBox').classList.toggle('hidden',f==='prn');$('#alPillsBox').classList.toggle('hidden',f!=='prn')}
+async function lookupIng(){
+  const q=($('#fIng').value||guessIng($('#fName').value)).trim();
+  if(!q){$('#ingMsg').textContent='הקלד שם באנגלית של החומר הפעיל';return}
+  $('#ingMsg').textContent='מחפש במאגר…';
+  const L=await fdaLabel(q);
+  if(L){const g=(L.openfda.generic_name||[q])[0].toLowerCase();$('#fIng').value=g;
+    $('#ingMsg').innerHTML=`✓ נמצא במאגר: <span dir="ltr">${esc(g)}</span>${L.openfda.brand_name?` (<span dir="ltr">${esc(L.openfda.brand_name[0])}</span>)`:''}`}
+  else $('#ingMsg').textContent='לא נמצא במאגר openFDA (ייתכן שהתרופה לא משווקת בארה״ב). בדוק את האיות באנגלית.';
+}
+function saveMed(id){
+  const name=$('#fName').value.trim();if(!name)return toast('צריך שם תרופה');
+  const freq=$('#fFreq').value;
+  if(freq!=='prn'&&!formTimes.length)return toast('צריך לבחור לפחות שעה אחת');
+  const days=[...document.querySelectorAll('.days input:checked')].map(i=>+i.value);
+  if(freq==='weekly'&&!days.length)return toast('צריך לבחור ימים');
+  let m=id?state.meds.find(x=>x.id===id):null;
+  const stockVal=$('#fStock').value;
+  const prevEst=m?estStock(m):null;
+  const o={name,ingredient:$('#fIng').value.trim().toLowerCase(),strength:$('#fStr').value.trim(),dose:num($('#fDose').value)||1,unit:$('#fUnit').value,
+    freq,times:[...formTimes].sort(),days:freq==='weekly'?days:[0,1,2,3,4,5,6],howTo:$('#fHow').value.trim(),purpose:$('#fPur').value.trim(),
+    doctor:$('#fDoc').value.trim(),startDate:$('#fStart').value,wanted:$('#fWant').value.trim(),sideFx:$('#fSide').value.trim(),
+    alertDays:num($('#fAlD').value),alertPills:num($('#fAlP').value),active:$('#fAct').checked};
+  if(stockVal===''){o.stock='';o.stockAt=null}
+  else if(!m||num(stockVal)!==prevEst||m.freq!==freq||JSON.stringify(m.times)!==JSON.stringify(o.times)){o.stock=num(stockVal);o.stockAt=new Date().toISOString()}
+  if(m)Object.assign(m,o);else state.meds.push(Object.assign({id:uid(),created:Date.now()},o));
+  save();closeSheet();render();toast('נשמר ✓');
+}
+function delMed(id){const m=state.meds.find(x=>x.id===id);if(!confirm(`למחוק את "${m.name}" לגמרי? (אפשר במקום זה לסמן שהתרופה הופסקה)`))return;
+  state.meds=state.meds.filter(x=>x.id!==id);save();closeSheet();render()}
+function openRefill(id){const m=state.meds.find(x=>x.id===id);const cur=estStock(m);
+  sheet(`<h2>מילוי מלאי – ${esc(m.name)}</h2><p class="muted">כרגע במלאי (משוער): <b>${m.stock===''||m.stock==null?'לא הוזן':fmtN(cur)}</b></p>
+  <label class="f"><span>כמה ${esc(m.unit||'כדורים')} הוספת?</span><input id="rAdd" type="number" min="0" step="0.5" placeholder="למשל 30"></label>
+  <div class="row wrap" style="gap:6px;margin-top:8px">${[10,14,28,30,60,90].map(n=>`<button class="btn sm sec" onclick="$('#rAdd').value=${n}">+${n}</button>`).join('')}</div>
+  <label class="f"><span>או: תיקון הכמות הנוכחית בפועל</span><input id="rSet" type="number" min="0" step="0.5" placeholder="ספירה ידנית"></label>
+  <div class="row" style="margin-top:16px"><button class="btn" style="flex:1" onclick="doRefill('${id}')">עדכון</button>
+  ${stockInfo(m).runout?`<button class="btn sec" onclick="icsFor(state.meds.find(x=>x.id==='${id}'))">📅 תזכורת ליומן</button>`:''}</div>`)}
+function doRefill(id){const m=state.meds.find(x=>x.id===id);const add=$('#rAdd').value,set=$('#rSet').value;
+  if(set!==''){m.stock=num(set)}else if(add!==''){m.stock=(m.stock===''||m.stock==null?0:estStock(m))+num(add)}else return toast('לא הוזנה כמות');
+  m.stockAt=new Date().toISOString();save();closeSheet();render();toast('המלאי עודכן ✓')}
+
+/* ================= openFDA ================= */
+async function fdaLabel(term){
+  term=(term||'').trim().toLowerCase();if(!term)return null;
+  const ck=term; if(fdaCache[ck]!==undefined&&(Date.now()-(fdaCache[ck].t||0))<30*864e5)return fdaCache[ck].d;
+  const fields=['openfda.generic_name','openfda.substance_name','openfda.brand_name'];
+  let found=null;
+  for(const f of fields){
+    try{
+      const r=await fetch(`https://api.fda.gov/drug/label.json?search=${encodeURIComponent(f+':"'+term+'"')}&limit=5`);
+      if(r.ok){const j=await r.json();const rs=j.results||[];
+        found=rs.find(x=>x.drug_interactions||x.adverse_reactions)||rs[0];if(found)break}
+    }catch(e){return null}
+  }
+  if(found){const keep={openfda:found.openfda||{}};
+    ['indications_and_usage','purpose','adverse_reactions','drug_interactions','contraindications','warnings_and_cautions','warnings','boxed_warning','precautions','do_not_use','ask_doctor','stop_use','dosage_and_administration'].forEach(k=>{if(found[k])keep[k]=found[k].join('\n').slice(0,20000)});
+    found=keep}
+  fdaCache[ck]={t:Date.now(),d:found};
+  try{localStorage.setItem('medprof_fda',JSON.stringify(fdaCache))}catch(e){fdaCache={}}
+  return found;
+}
+function trLink(txt){return 'https://translate.google.com/?sl=en&tl=iw&op=translate&text='+encodeURIComponent((txt||'').slice(0,4500))}
+function secHtml(title,txt,open){if(!txt)return'';
+  return `<details class="sec" ${open?'open':''}><summary>${title}</summary><div style="padding:0 13px 6px"><a class="small" href="${trLink(txt)}" target="_blank" rel="noopener">🌐 תרגום לעברית</a></div><div class="txt">${esc(txt)}</div></details>`}
+async function openInfo(id){
+  const m=state.meds.find(x=>x.id===id);
+  sheet(`<h2>${esc(m.name)}</h2><div id="infoBody"><p class="muted">טוען מידע…</p></div>`);
+  let h=`<div class="card" style="box-shadow:none;border:1px solid var(--line)"><div class="kv">
+   <b>מטרה</b><span>${esc(m.purpose||'—')}</span><b>נטילה</b><span>${esc(scheduleText(m))}${m.howTo?' · '+esc(m.howTo):''}</span>
+   <b>השפעה רצויה</b><span>${esc(m.wanted||'—')}</span><b>תופעות שאני חווה</b><span>${esc(m.sideFx||'—')}</span>
+   ${m.doctor?`<b>רופא</b><span>${esc(m.doctor)}</span>`:''}</div></div>`;
+  const ing=m.ingredient||guessIng(m.name);
+  if(!ing){h+=`<div class="alert info"><span class="ic">ℹ️</span><div class="small">כדי להציג מידע מהמאגר, הוסף בעריכה את שם החומר הפעיל באנגלית.</div></div>`;$('#infoBody').innerHTML=h;return}
+  const L=await fdaLabel(ing);
+  if(!L){h+=`<div class="alert warn"><span class="ic">🔍</span><div class="small">לא נמצא עלון עבור <span dir="ltr">${esc(ing)}</span> במאגר openFDA. ייתכן שהתרופה לא משווקת בארה״ב – מומלץ לעיין בעלון לצרכן במאגר התרופות של משרד הבריאות.</div></div>
+   <a class="btn sec block" href="https://israeldrugs.health.gov.il/" target="_blank" rel="noopener">מאגר התרופות של משרד הבריאות</a>`;$('#infoBody').innerHTML=h;return}
+  const o=L.openfda;
+  h+=`<p class="muted small">מקור: עלון התרופה מארה״ב (openFDA) – <span dir="ltr">${esc((o.generic_name||[ing])[0])}${o.brand_name?' · '+esc(o.brand_name[0]):''}</span>${o.pharm_class_epc?`<br>קבוצה: <span dir="ltr">${esc(o.pharm_class_epc.join(', '))}</span>`:''}</p>`;
+  h+=secHtml('🎯 התפקיד של התרופה (התוויות)',L.indications_and_usage||L.purpose,true);
+  h+=secHtml('⚠️ אזהרה מודגשת',L.boxed_warning,true);
+  h+=secHtml('😣 תופעות לוואי',L.adverse_reactions||L.stop_use);
+  h+=secHtml('💊 התנגשויות עם תרופות אחרות',L.drug_interactions||L.ask_doctor);
+  h+=secHtml('🚫 מתי אסור לקחת',L.contraindications||L.do_not_use);
+  h+=secHtml('📋 אזהרות',L.warnings_and_cautions||L.warnings||L.precautions);
+  h+=`<a class="btn sec block" style="margin-top:8px" href="https://israeldrugs.health.gov.il/" target="_blank" rel="noopener">העלון בעברית – מאגר משרד הבריאות</a>
+  <p class="disc">המידע מוצג כפי שהוא בעלון האמריקאי, לעיון בלבד, ואינו מחליף התייעצות עם רופא או רוקח.</p>`;
+  $('#infoBody').innerHTML=h;
+}
+
+/* ================= INTERACTIONS ================= */
+function termsFor(m,L){
+  const set=new Set();
+  const add=s=>{s=(s||'').toLowerCase().trim();if(s.length>=3)set.add(s)};
+  add(m.ingredient||guessIng(m.name));
+  if(L){const o=L.openfda;(o.generic_name||[]).forEach(g=>g.toLowerCase().split(/ and |, /).forEach(add));(o.substance_name||[]).forEach(add);
+    (o.pharm_class_epc||[]).forEach(c=>{c=c.replace(/\s*\[EPC\]/i,'').toLowerCase();add(c);(CLASS_SYN[c]||[]).forEach(add)})}
+  (m.ingredient||'').split(/ and |, /).forEach(add);
+  return[...set];
+}
+function ixText(L){return['boxed_warning','contraindications','drug_interactions','warnings_and_cautions','warnings','precautions','do_not_use','ask_doctor'].map(k=>L[k]||'').join('\n')}
+function findHits(text,terms){
+  const sents=text.split(/(?<=[.;])\s+/);const out=[];const used=new Set();
+  for(const t of terms){const re=new RegExp('\\b'+t.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'\\b','i');
+    sents.forEach((s,i)=>{if(!used.has(i)&&re.test(s)){used.add(i);out.push({t,s})}})}
+  return out;
+}
+let ixRunning=false,ixResult=null;
+function renderIx(){
+  const act=state.meds.filter(m=>m.active!==false);
+  let h=`<div class="card"><h2>בדיקת התנגשויות בין התרופות</h2><p class="muted small">הבדיקה עוברת על העלון של כל תרופה ומחפשת בו אזכור של התרופות האחרות שלך (לפי חומר פעיל וקבוצה תרופתית).</p>
+  <button class="btn block" onclick="runIx()" ${act.length<2||ixRunning?'disabled':''}>${ixRunning?'בודק…':'בדוק עכשיו ('+act.length+' תרופות פעילות)'}</button>
+  ${act.length<2?'<p class="muted small">צריך לפחות שתי תרופות פעילות.</p>':''}</div>`;
+  const al=allergyConflicts();
+  if(al.length)h+=`<div class="alert bad"><span class="ic">🚫</span><div><b>התאמה לאלרגיה שרשמת</b><div class="small">${al.map(esc).join('<br>')}</div></div></div>`;
+  if(ixResult){
+    if(ixResult.missing.length)h+=`<div class="alert info"><span class="ic">🔍</span><div class="small">לא נמצא מידע במאגר עבור: ${ixResult.missing.map(esc).join(', ')}. התרופות האלה לא נבדקו – כדאי לבדוק מולן עם רוקח.</div></div>`;
+    if(!ixResult.pairs.length)h+=`<div class="alert info" style="background:var(--okSoft);color:#14532d"><span class="ic">✅</span><div>לא נמצאו אזכורים של התרופות שלך זו בעלון של זו.<div class="small">זה לא מבטיח שאין התנגשות – מומלץ לאשר עם רוקח.</div></div></div>`;
+    ixResult.pairs.forEach(p=>{h+=`<div class="ix"><div class="row between"><b>${esc(p.a)} ↔ ${esc(p.b)}</b><span class="tag warn">${p.hits.length} אזכורים</span></div>
+      <div class="small muted">בעלון של ${esc(p.a)} מוזכר: <span dir="ltr">${[...new Set(p.hits.map(x=>x.t))].map(esc).join(', ')}</span></div>
+      ${p.hits.slice(0,3).map(x=>`<div class="snip">…${hl(x.s.slice(0,450),x.t)}…</div>`).join('')}
+      <a class="small" href="${trLink(p.hits.slice(0,3).map(x=>x.s).join(' '))}" target="_blank" rel="noopener">🌐 תרגום לעברית</a></div>`});
+    h+=`<p class="muted small">נבדק ב-${ixResult.at}</p>`;
+  }
+  h+=`<p class="disc">⚠️ זו בדיקה אוטומטית לפי טקסט העלונים האמריקאיים (openFDA), ולא כל התנגשות מופיעה בהם. היא לא מחליפה בדיקה של רוקח או רופא. לפני שינוי בטיפול – התייעץ איתם.</p>`;
+  $('#main').innerHTML=h;
+}
+function hl(s,t){return esc(s).replace(new RegExp('\\b('+t.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+')\\b','ig'),'<span class="hit">$1</span>')}
+async function runIx(){
+  ixRunning=true;renderIx();
+  const act=state.meds.filter(m=>m.active!==false);
+  const labels={};const missing=[];
+  for(const m of act){const ing=m.ingredient||guessIng(m.name);labels[m.id]=ing?await fdaLabel(ing):null;if(!labels[m.id])missing.push(m.name)}
+  const pairs=[];
+  for(const a of act){const La=labels[a.id];if(!La)continue;const txt=ixText(La);
+    for(const b of act){if(a.id===b.id)continue;
+      const selfTerms=new Set(termsFor(a,La));
+      const terms=termsFor(b,labels[b.id]).filter(t=>!selfTerms.has(t));
+      const hits=findHits(txt,terms);if(hits.length)pairs.push({a:a.name,b:b.name,hits})}}
+  ixResult={pairs,missing,at:new Date().toLocaleString('he-IL')};ixRunning=false;renderIx();
+}
+function allergyConflicts(){
+  const al=(state.profile.allergies||[]).map(a=>a.toLowerCase().trim()).filter(a=>a.length>=3);const out=[];
+  state.meds.filter(m=>m.active!==false).forEach(m=>{const hay=(m.name+' '+(m.ingredient||'')+' '+guessIng(m.name)).toLowerCase();
+    al.forEach(a=>{const g=(HEB_MAP[a]||'').toLowerCase();if(hay.includes(a)||(g&&hay.includes(g)))out.push(`"${m.name}" תואמת לאלרגיה שרשמת: ${a}`)})});
+  return out;
+}
+
+/* ================= PROFILE ================= */
+function renderProfile(){
+  const p=state.profile;
+  const f=(k,l,t='text',ph='',extra='')=>`<label class="f"><span>${l}</span><input data-p="${k}" type="${t}" value="${esc(p[k]||'')}" placeholder="${ph}" ${extra}></label>`;
+  const list=(k,l,ph)=>`<label class="f"><span>${l}</span></label><div>${(p[k]||[]).map((x,i)=>`<span class="chip">${esc(x)}<button onclick="rmList('${k}',${i})">✕</button></span>`).join('')||'<span class="muted small">אין</span>'}</div>
+   <div class="row" style="margin-top:6px"><input id="add_${k}" placeholder="${ph}"><button class="btn sm sec" onclick="addList('${k}')">הוספה</button></div>`;
+  let h=`<div class="card"><h2>פרטים אישיים</h2>
+  ${f('fullName','שם מלא')}
+  <div class="grid2">${f('dob','תאריך לידה','date')}
+  <label class="f"><span>סוג דם</span><select data-p="blood">${BLOOD.map(b=>`<option ${b===(p.blood||'')?'selected':''}>${b}</option>`).join('')}</select></label>
+  ${f('height','גובה (ס״מ)','number')}${f('weight','משקל (ק״ג)','number')}</div>
+  </div>
+  <div class="card"><h2>רגישויות ומצב רפואי</h2>
+  ${list('allergies','אלרגיות (לתרופות, מזון ועוד)','למשל: פניצילין')}
+  ${list('conditions','מחלות / מצבים כרוניים','למשל: יתר לחץ דם')}
+  <label class="f"><span>ניתוחים ואשפוזים</span><textarea data-p="history">${esc(p.history||'')}</textarea></label>
+  <label class="f"><span>חיסונים</span><textarea data-p="vaccines" placeholder="למשל: שפעת 11/2026">${esc(p.vaccines||'')}</textarea></label>
+  </div>
+  <div class="card"><h2>גורמים מטפלים</h2>
+  <div class="grid2">${f('hmo','קופת חולים')}${f('familyDoc','רופא משפחה')}</div>
+  ${f('docPhone','טלפון המרפאה','tel','','dir="ltr"')}
+  ${f('pharmacy','בית מרקחת קבוע')}
+  </div>
+  <div class="card"><h2>איש קשר לחירום</h2>
+  <div class="grid2">${f('emName','שם')}${f('emRel','קרבה')}</div>${f('emPhone','טלפון','tel','','dir="ltr"')}
+  <label class="f"><span>הערות נוספות</span><textarea data-p="notes">${esc(p.notes||'')}</textarea></label>
+  </div>
+  <div class="card"><h2>שיתוף וגיבוי</h2>
+  <div class="row wrap" style="gap:8px">
+   <button class="btn sec" onclick="printCard()">🖨️ סיכום רפואי להדפסה / PDF</button>
+   <button class="btn sec" onclick="exportJson()">⬇️ גיבוי לקובץ</button>
+   <label class="btn sec" style="display:inline-block">⬆️ שחזור מגיבוי<input type="file" accept=".json" class="hidden" onchange="importJson(this)"></label>
+  </div></div>
+  <div class="card"><div class="row between"><span class="muted small">מחובר: <span dir="ltr">${esc(user.email||'')}</span> · גרסה ${APP_VER}</span><button class="btn sm bad" onclick="sb.auth.signOut()">התנתקות</button></div></div>`;
+  $('#main').innerHTML=h;
+  document.querySelectorAll('[data-p]').forEach(el=>el.addEventListener('change',()=>{state.profile[el.dataset.p]=el.value;save()}));
+}
+function addList(k){const i=$('#add_'+k);const v=i.value.trim();if(!v)return;(state.profile[k]=state.profile[k]||[]).push(v);save();renderProfile()}
+function rmList(k,i){state.profile[k].splice(i,1);save();renderProfile()}
+function exportJson(){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(state,null,1)],{type:'application/json'}));a.download='medical-profile-'+dkey(new Date())+'.json';a.click()}
+function importJson(inp){const f=inp.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{try{const d=JSON.parse(r.result);if(!d.meds||!d.profile)throw 0;
+  if(!confirm('לשחזר מהגיבוי? המידע הנוכחי יוחלף.'))return;localStorage.setItem(LS()+'_backup_'+Date.now(),JSON.stringify(state));state=Object.assign(blank(),d);save();render();toast('שוחזר ✓')}catch(e){toast('קובץ לא תקין')}};r.readAsText(f)}
+function printCard(){
+  const p=state.profile,act=state.meds.filter(m=>m.active!==false);
+  $('#printCard').innerHTML=`<h2>סיכום רפואי – ${esc(p.fullName||'')}</h2>
+  <p>תאריך לידה: ${esc(p.dob||'—')} · סוג דם: ${esc(p.blood||'—')} · קופה: ${esc(p.hmo||'—')} · רופא משפחה: ${esc(p.familyDoc||'—')}</p>
+  <p><b>אלרגיות:</b> ${esc((p.allergies||[]).join(', ')||'אין ידועות')}</p>
+  <p><b>מחלות / מצבים:</b> ${esc((p.conditions||[]).join(', ')||'—')}</p>
+  ${p.history?`<p><b>ניתוחים ואשפוזים:</b> ${esc(p.history)}</p>`:''}
+  <h3>טיפול תרופתי נוכחי</h3><table><tr><th>תרופה</th><th>חוזק</th><th>נטילה</th><th>מטרה</th></tr>
+  ${act.map(m=>`<tr><td>${esc(m.name)}${m.ingredient?` (${esc(m.ingredient)})`:''}</td><td>${esc(m.strength)}</td><td>${esc(scheduleText(m))}</td><td>${esc(m.purpose)}</td></tr>`).join('')}</table>
+  <p><b>איש קשר לחירום:</b> ${esc(p.emName||'')} ${esc(p.emRel?'('+p.emRel+')':'')} ${esc(p.emPhone||'')}</p>
+  <p style="font-size:9pt">הופק ב-${fmtDate(new Date())}</p>`;
+  window.print();
+}
+
+init();
+</script>
+</body>
+</html>
