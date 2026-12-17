@@ -150,7 +150,7 @@ details.sec .txt{padding:0 13px 12px;font-size:14px;line-height:1.55;white-space
 const SB_URL='https://pznpibrlcbjpcoxagxns.supabase.co';
 const SB_KEY='sb_publishable_PdsDUQ0Sy5if_s3p5EKbJA_E_HDfTwN';
 const TABLE='med_profile';
-const APP_VER='1.0.0';
+const APP_VER='1.0.1';
 const sb=supabase.createClient(SB_URL,SB_KEY);
 
 /* Hebrew / Israeli brand names -> active ingredient (English, as in US labels) */
@@ -659,7 +659,7 @@ function renderProfile(){
    <button class="btn sec" onclick="exportJson()">⬇️ גיבוי לקובץ</button>
    <label class="btn sec" style="display:inline-block">⬆️ שחזור מגיבוי<input type="file" accept=".json" class="hidden" onchange="importJson(this)"></label>
   </div></div>
-  <div class="card"><div class="row between"><span class="muted small">מחובר: <span dir="ltr">${esc(user.email||'')}</span> · גרסה ${APP_VER}</span><button class="btn sm bad" onclick="sb.auth.signOut()">התנתקות</button></div></div>`;
+  <div class="card"><div class="row between"><span class="muted small">מחובר: <span dir="ltr">${esc(user.email||'')}</span> · גרסה ${APP_VER}</span><button class="btn sm bad" onclick="sb.auth.signOut({scope:'local'})">התנתקות</button></div></div>`;
   $('#main').innerHTML=h;
   document.querySelectorAll('[data-p]').forEach(el=>el.addEventListener('change',()=>{state.profile[el.dataset.p]=el.value;save()}));
 }
