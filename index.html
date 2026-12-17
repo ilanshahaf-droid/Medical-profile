@@ -150,7 +150,7 @@ details.sec .txt{padding:0 13px 12px;font-size:14px;line-height:1.55;white-space
 const SB_URL='https://pznpibrlcbjpcoxagxns.supabase.co';
 const SB_KEY='sb_publishable_PdsDUQ0Sy5if_s3p5EKbJA_E_HDfTwN';
 const TABLE='med_profile';
-const APP_VER='1.0.1';
+const APP_VER='1.1.0';
 const sb=supabase.createClient(SB_URL,SB_KEY);
 
 /* Hebrew / Israeli brand names -> active ingredient (English, as in US labels) */
@@ -214,6 +214,28 @@ const CLASS_SYN={
  'phosphodiesterase 5 inhibitor':['pde5 inhibitor','pde5 inhibitors','phosphodiesterase']
 };
 const DAYS_HE=['א׳','ב׳','ג׳','ד׳','ה׳','ו׳','ש׳'];
+const FORMS=['כדורים','קפסולות','מ"ל','טיפות','שאיפות','יחידות','זריקות','מדבקות'];
+const ONE={'כדורים':'כדור','קפסולות':'קפסולה','מ"ל':'מ"ל','טיפות':'טיפה','שאיפות':'שאיפה','יחידות':'יחידה','זריקות':'זריקה','מדבקות':'מדבקה'};
+const STR_UNITS=['מ"ג','מק"ג','גרם','מ"ל','יחב"ל','%'];
+function strParts(m){
+  if(m.strengthVal!==undefined&&m.strengthVal!=='')return{v:m.strengthVal,u:m.strengthUnit||'מ"ג'};
+  const s=String(m.strength||'').trim();const mm=s.match(/^([\d.,]+)\s*(.*)$/);
+  if(!mm)return{v:'',u:'מ"ג'};
+  let u=mm[2].replace(/״/g,'"').replace(/mg/i,'מ"ג').replace(/mcg|µg/i,'מק"ג').replace(/ml/i,'מ"ל').trim();
+  if(!STR_UNITS.includes(u))u='מ"ג';
+  return{v:parseFloat(mm[1].replace(',','.')),u};
+}
+function qty(n,unit){n=Math.round(n*100)/100;return n===1?'1 '+(ONE[unit]||unit):fmtN(n)+' '+unit}
+function dailySummary(m,long){
+  const sp=strParts(m),dose=num(m.dose),per=num(sp.v);
+  const mgOf=n=>per?' · '+fmtN(Math.round(n*per*100)/100)+' '+sp.u:'';
+  if(m.freq==='prn')return'לפי הצורך: '+qty(dose,m.unit)+mgOf(dose)+' בכל פעם';
+  const n=(m.times||[]).length;
+  if(!n||!dose)return long?'בחר כמות ושעות כדי לראות סה״כ ליום':'';
+  const tot=dose*n;
+  const lbl=m.freq==='weekly'?'סה״כ בכל יום נטילה':'סה״כ ליום';
+  return `<b>${lbl}: ${qty(tot,m.unit)}${mgOf(tot)}</b>`+(long&&n>1?` <span class="muted">(${n} פעמים × ${qty(dose,m.unit)})</span>`:'');
+}
 const BLOOD=['','A+','A-','B+','B-','AB+','AB-','O+','O-'];
 
 /* ================= STATE ================= */
@@ -399,7 +421,7 @@ function scheduleText(m){
   if(m.freq==='prn')return'לפי הצורך';
   const t=(m.times||[]).join(', ');
   const d=m.freq==='weekly'?' · ימים '+(m.days||[]).map(x=>DAYS_HE[x]).join(' '):' · כל יום';
-  return `${fmtN(num(m.dose))} ${m.unit||'כדורים'} ב-${t||'—'}${d}`;
+  return `${qty(num(m.dose),m.unit||'כדורים')} בכל פעם, ב-${t||'—'}${d}`;
 }
 function renderMeds(){
   let h=alertsHtml();
@@ -413,6 +435,7 @@ function renderMeds(){
       <div class="row between"><div class="name">${esc(m.name)} ${m.strength?`<span class="muted small">${esc(m.strength)}</span>`:''}</div>
       ${m.stock===''||m.stock==null?'<span class="tag gray">אין מלאי</span>':`<span class="tag ${cls}">${i.out?'נגמר':i.low?'מלאי נמוך':'מלאי תקין'}</span>`}</div>
       <div class="sub">${scheduleText(m)}</div>
+      ${m.freq!=='prn'&&dailySummary(m)?`<div class="sub" style="color:var(--pri)">${dailySummary(m)}</div>`:''}
       ${m.purpose?`<div class="sub">🎯 ${esc(m.purpose)}</div>`:''}
       ${m.ingredient?`<div class="sub" dir="ltr" style="text-align:right">${esc(m.ingredient)}</div>`:''}
       ${m.stock!==''&&m.stock!=null?`<div class="stockbar"><i style="width:${Math.max(4,pct)}%;background:${col}"></i></div>
@@ -437,16 +460,19 @@ let formTimes=[];
 function openMedForm(id){
   const m=id?state.meds.find(x=>x.id===id):{id:'',name:'',ingredient:'',strength:'',dose:1,unit:'כדורים',freq:'daily',times:['08:00'],days:[0,1,2,3,4,5,6],howTo:'',purpose:'',doctor:'',startDate:dkey(new Date()),wanted:'',sideFx:'',stock:'',alertDays:7,alertPills:5,active:true};
   formTimes=[...(m.times||[])];
+  const sv=strParts(m);
   sheet(`<h2>${id?'עריכת תרופה':'תרופה חדשה'}</h2>
   <label class="f"><span>שם התרופה *</span><input id="fName" value="${esc(m.name)}" placeholder="למשל: אקמול"></label>
   <label class="f"><span>חומר פעיל באנגלית (למידע ולבדיקת התנגשויות)</span>
    <div class="row"><input id="fIng" dir="ltr" value="${esc(m.ingredient)}" placeholder="e.g. acetaminophen"><button class="btn sm sec" style="flex:none" onclick="lookupIng()">חיפוש</button></div></label>
   <div id="ingMsg" class="muted small"></div>
   <div class="grid2">
-   <label class="f"><span>חוזק</span><input id="fStr" value="${esc(m.strength)}" placeholder='500 מ"ג'></label>
-   <label class="f"><span>כמות בכל נטילה</span><div class="row"><input id="fDose" type="number" step="0.25" min="0" value="${esc(m.dose)}" style="width:45%">
-     <select id="fUnit" style="width:55%">${['כדורים','קפסולות','מ"ל','טיפות','שאיפות','יחידות','זריקות','מדבקות'].map(u=>`<option ${u===m.unit?'selected':''}>${u}</option>`).join('')}</select></div></label>
+   <label class="f"><span>כמות בכל נטילה</span><div class="row"><input id="fDose" type="number" step="0.25" min="0" value="${esc(m.dose)}" style="width:42%">
+     <select id="fUnit" style="width:58%">${FORMS.map(u=>`<option ${u===m.unit?'selected':''}>${u}</option>`).join('')}</select></div></label>
+   <label class="f"><span id="fStrLbl">מינון בכל כדור</span><div class="row"><input id="fStrV" type="number" step="any" min="0" value="${esc(sv.v)}" placeholder="100" style="width:50%">
+     <select id="fStrU" style="width:50%">${STR_UNITS.map(u=>`<option ${u===sv.u?'selected':''}>${u}</option>`).join('')}</select></div></label>
   </div>
+  <div id="fSum" class="alert info small" style="margin:10px 0 0;padding:9px 12px"></div>
   <label class="f"><span>תדירות</span><select id="fFreq" onchange="freqUi()">
    <option value="daily" ${m.freq==='daily'?'selected':''}>כל יום</option><option value="weekly" ${m.freq==='weekly'?'selected':''}>בימים מסוימים בשבוע</option><option value="prn" ${m.freq==='prn'?'selected':''}>לפי הצורך</option></select></label>
   <div id="daysBox"><label class="f"><span>ימים</span></label><div class="days">${DAYS_HE.map((d,i)=>`<label><input type="checkbox" value="${i}" ${(m.days||[]).includes(i)?'checked':''}><span>${d}</span></label>`).join('')}</div></div>
@@ -470,14 +496,23 @@ function openMedForm(id){
   <div class="row" style="margin-top:16px"><button class="btn" style="flex:1" onclick="saveMed('${m.id}')">שמירה</button>
   ${id?`<button class="btn bad" onclick="delMed('${m.id}')">מחיקה</button>`:''}<button class="btn sec" onclick="closeSheet()">ביטול</button></div>`);
   renderTimes();freqUi();
+  ['fDose','fUnit','fStrV','fStrU','fFreq'].forEach(i=>{$('#'+i).addEventListener('input',formSum);$('#'+i).addEventListener('change',formSum)});
+  document.querySelectorAll('.days input').forEach(i=>i.addEventListener('change',formSum));
+  formSum();
   $('#fName').addEventListener('input',()=>{const g=guessIng($('#fName').value);if(g&&!$('#fIng').value){$('#fIng').value=g;$('#ingMsg').textContent='החומר הפעיל מולא אוטומטית – אפשר לתקן'}});
 }
 function guessIng(name){name=(name||'').trim();if(!name)return'';
   if(HEB_MAP[name])return HEB_MAP[name];
   for(const k in HEB_MAP)if(name.startsWith(k)||name.includes(k))return HEB_MAP[k];
   if(/^[a-z\s\-]+$/i.test(name))return name.toLowerCase();return''}
-function renderTimes(){$('#timesChips').innerHTML=formTimes.sort().map((t,i)=>`<span class="chip">${t}<button onclick="formTimes.splice(${i},1);renderTimes()">✕</button></span>`).join('')||'<span class="muted small">לא נבחרו שעות</span>'}
-function addTime(){const t=$('#fTime').value;if(t&&!formTimes.includes(t)){formTimes.push(t);renderTimes()}}
+function formSum(){
+  const m={dose:num($('#fDose').value),unit:$('#fUnit').value,strengthVal:$('#fStrV').value,strengthUnit:$('#fStrU').value,freq:$('#fFreq').value,times:formTimes,
+    days:[...document.querySelectorAll('.days input:checked')].map(i=>+i.value)};
+  $('#fStrLbl').textContent='מינון בכל '+(ONE[m.unit]||'יחידה');
+  $('#fSum').innerHTML='📊 '+dailySummary(m,true);
+}
+function renderTimes(){$('#timesChips').innerHTML=formTimes.sort().map((t,i)=>`<span class="chip">${t}<button onclick="formTimes.splice(${i},1);renderTimes();formSum()">✕</button></span>`).join('')||'<span class="muted small">לא נבחרו שעות</span>'}
+function addTime(){const t=$('#fTime').value;if(t&&!formTimes.includes(t)){formTimes.push(t);renderTimes();formSum()}}
 function freqUi(){const f=$('#fFreq').value;$('#daysBox').classList.toggle('hidden',f!=='weekly');$('#timesBox').classList.toggle('hidden',f==='prn');
   $('#alDaysBox').classList.toggle('hidden',f==='prn');$('#alPillsBox').classList.toggle('hidden',f!=='prn')}
 async function lookupIng(){
@@ -498,7 +533,8 @@ function saveMed(id){
   let m=id?state.meds.find(x=>x.id===id):null;
   const stockVal=$('#fStock').value;
   const prevEst=m?estStock(m):null;
-  const o={name,ingredient:$('#fIng').value.trim().toLowerCase(),strength:$('#fStr').value.trim(),dose:num($('#fDose').value)||1,unit:$('#fUnit').value,
+  const o={name,ingredient:$('#fIng').value.trim().toLowerCase(),strengthVal:$('#fStrV').value===''?'':num($('#fStrV').value),strengthUnit:$('#fStrU').value,
+    strength:$('#fStrV').value===''?'':fmtN(num($('#fStrV').value))+' '+$('#fStrU').value,dose:num($('#fDose').value)||1,unit:$('#fUnit').value,
     freq,times:[...formTimes].sort(),days:freq==='weekly'?days:[0,1,2,3,4,5,6],howTo:$('#fHow').value.trim(),purpose:$('#fPur').value.trim(),
     doctor:$('#fDoc').value.trim(),startDate:$('#fStart').value,wanted:$('#fWant').value.trim(),sideFx:$('#fSide').value.trim(),
     alertDays:num($('#fAlD').value),alertPills:num($('#fAlP').value),active:$('#fAct').checked};
