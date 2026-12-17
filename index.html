@@ -166,7 +166,7 @@ table.wk td.wk-per{text-align:right;font-weight:600;color:var(--pri);padding:8px
 const SB_URL='https://pznpibrlcbjpcoxagxns.supabase.co';
 const SB_KEY='sb_publishable_PdsDUQ0Sy5if_s3p5EKbJA_E_HDfTwN';
 const TABLE='med_profile';
-const APP_VER='1.6.0';
+const APP_VER='1.6.1';
 const sb=supabase.createClient(SB_URL,SB_KEY);
 
 /* Brand names common in Israel (Hebrew + English) -> active ingredient as written in US labels */
@@ -716,10 +716,10 @@ function renderToday(){
   let h=(isToday?alertsHtml():'')+modeBar();
   const rel=relDay(d);
   h+=`<div class="card" style="padding:10px 12px"><div class="row between">
-    <button class="btn sm sec" style="font-size:20px;padding:4px 14px" onclick="goDay(-1)" aria-label="יום קודם">›</button>
+    <button class="btn sm sec" style="padding:9px 16px" onclick="goDay(-1)" aria-label="יום קודם"><svg width="20" height="20" viewBox="0 0 24 24" style="display:block"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
     <div style="text-align:center;flex:1"><div style="font-weight:700;font-size:17px">${DAYNAMES[wd]}${rel?` · <span style="color:var(--pri)">${rel}</span>`:''}</div>
       <div class="muted small">${fmtDate(d)}${doses.length?` · ${isFuture?doses.length+' נטילות מתוכננות':taken+'/'+doses.length+' נלקחו'}`:''}</div></div>
-    <button class="btn sm sec" style="font-size:20px;padding:4px 14px" onclick="goDay(1)" aria-label="יום הבא">‹</button></div>
+    <button class="btn sm sec" style="padding:9px 16px" onclick="goDay(1)" aria-label="יום הבא"><svg width="20" height="20" viewBox="0 0 24 24" style="display:block"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>
     ${!isToday?`<button class="btn sm ghost block" style="margin-top:4px" onclick="goToday()">חזרה להיום</button>`:''}</div>`;
   if(!doses.length)h+=`<div class="card"><p class="muted" style="margin:0">${active.length?'אין תרופות קבועות ביום הזה.':'עוד לא הוספת תרופות. עבור ללשונית "תרופות" ולחץ +'}</p></div>`;
   const cur=pad(now.getHours())+':'+pad(now.getMinutes());
@@ -766,10 +766,10 @@ function renderWeek(){
   const pct=due?Math.round(tk/due*100):null;
   let h=modeBar();
   h+=`<div class="card" style="padding:10px 12px"><div class="row between">
-    <button class="btn sm sec" style="font-size:20px;padding:4px 14px" onclick="goWeek(-1)" aria-label="שבוע קודם">›</button>
+    <button class="btn sm sec" style="padding:9px 16px" onclick="goWeek(-1)" aria-label="שבוע קודם"><svg width="20" height="20" viewBox="0 0 24 24" style="display:block"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
     <div style="text-align:center;flex:1"><div style="font-weight:700;font-size:17px">${pad(days[0].getDate())}/${pad(days[0].getMonth()+1)} – ${fmtDate(days[6])}</div>
       <div class="muted small">${dkey(days[0])<=todayK&&todayK<=dkey(days[6])?'השבוע':dkey(days[6])<todayK?'שבוע שעבר':'שבוע הבא'}</div></div>
-    <button class="btn sm sec" style="font-size:20px;padding:4px 14px" onclick="goWeek(1)" aria-label="שבוע הבא">‹</button></div>
+    <button class="btn sm sec" style="padding:9px 16px" onclick="goWeek(1)" aria-label="שבוע הבא"><svg width="20" height="20" viewBox="0 0 24 24" style="display:block"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>
     ${!(dkey(days[0])<=todayK&&todayK<=dkey(days[6]))?`<button class="btn sm ghost block" style="margin-top:4px" onclick="goToday()">חזרה לשבוע הנוכחי</button>`:''}</div>`;
   if(due){const col=pct>=90?'var(--ok)':pct>=70?'#f59e0b':'var(--bad)';
     h+=`<div class="card"><div class="row between"><h2 style="margin:0">נלקחו ${tk} מתוך ${due}</h2><span style="font-size:22px;font-weight:700;color:${col}">${pct}%</span></div>
