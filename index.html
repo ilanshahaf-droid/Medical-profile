@@ -150,7 +150,7 @@ details.sec .txt{padding:0 13px 12px;font-size:14px;line-height:1.55;white-space
 const SB_URL='https://pznpibrlcbjpcoxagxns.supabase.co';
 const SB_KEY='sb_publishable_PdsDUQ0Sy5if_s3p5EKbJA_E_HDfTwN';
 const TABLE='med_profile';
-const APP_VER='1.2.1';
+const APP_VER='1.2.2';
 const sb=supabase.createClient(SB_URL,SB_KEY);
 
 /* Brand names common in Israel (Hebrew + English) -> active ingredient as written in US labels */
@@ -185,7 +185,7 @@ const DRUG_GROUPS=[
  ['levetiracetam','קפרה','keppra'],['topiramate','טופמקס','topamax'],
  ['clonazepam','קלונקס','clonex','ריבוטריל','rivotril'],['diazepam','וליום','valium','אסיוול','assival'],['lorazepam','לוריוואן','lorivan','ativan'],['alprazolam','קסנקס','xanax'],
  ['brotizolam','בונדורמין','bondormin'],['zolpidem','סטילנוקס','stilnox','ambien','זולפידם'],['zopiclone','נוקטורנו','nocturno','imovane'],['melatonin','סירקדין','circadin','מלטונין'],
- ['methylphenidate','ריטלין','ritalin','קונצרטה','concerta','מדיקינט','medikinet','מתילפנידאט'],['lisdexamfetamine','ויואנס','וויואנס','vyvanse','elvanse'],['atomoxetine','אטנט','attent','סטרטרה','strattera'],
+ ['methylphenidate','ריטלין','ritalin','קונצרטה','concerta','מדיקינט','medikinet','מתילפנידאט'],['lisdexamfetamine','ליסדקס','lisdex','ליסין','lysin','ויואנס','וויואנס','vyvanse','elvanse'],['atomoxetine','אטנט','attent','סטרטרה','strattera'],
  ['amoxicillin and clavulanate potassium','אוגמנטין','augmentin','אמוקלאן'],['amoxicillin','מוקסיפן','moxypen','מוקסיווית','moxyvit','אמוקסיצילין'],
  ['azithromycin','אזניל','azenil','זיטרומקס','zithromax'],['ciprofloxacin','ציפרו','cipro'],['cephalexin','צפורל','ceforal','keflex'],['doxycycline','דוקסילין','doxylin'],
  ['montelukast','סינגולייר','singulair','מונטלוקאסט'],['albuterol','ונטולין','ventolin','salbutamol'],['budesonide and formoterol','סימביקורט','symbicort'],
@@ -303,7 +303,7 @@ const dkey=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
 const fmtDate=d=>pad(d.getDate())+'/'+pad(d.getMonth()+1)+'/'+d.getFullYear();
 const num=v=>{const n=parseFloat(v);return isFinite(n)?n:0};
 function toast(m){const t=document.createElement('div');t.className='toast';t.textContent=m;document.body.appendChild(t);setTimeout(()=>t.remove(),2600)}
-try{fdaCache=JSON.parse(localStorage.getItem('medprof_fda')||'{}')}catch(e){fdaCache={}}
+try{fdaCache=JSON.parse(localStorage.getItem('medprof_fda2')||'{}')}catch(e){fdaCache={}}
 
 /* ================= AUTH ================= */
 async function init(){
@@ -582,7 +582,7 @@ function renderPills(){
   const su=$('#fStrU').value,unit=$('#fUnit').value;
   $('#pillsTitle').textContent=unit==='כדורים'?'הכדורים שלי':'המינונים שלי';
   $('#pillsBox').innerHTML=F.pills.map((p,i)=>`<div class="row" style="margin-top:8px;gap:6px">
-    <div style="flex:1.1"><div class="muted small">מינון ב${esc(ONE[unit]||'יחידה')} אחד</div><div class="row" style="gap:4px"><input type="number" step="any" min="0" value="${esc(p.val)}" placeholder="400" oninput="F.pills[${i}].val=this.value===''?'':num(this.value);refreshPillOpts()" onchange="refreshPillOpts()"><span class="muted small" style="flex:none">${esc(su)}</span></div></div>
+    <div style="flex:1.1"><div class="muted small">מינון ב${esc(ONE[unit]||'יחידה')} אחד</div><div class="row" style="gap:4px"><input type="number" step="any" min="0" value="${esc(p.val)}" placeholder="400" oninput="F.pills[${i}].val=this.value===''?'':num(this.value);renderSched()" onchange="renderSched()"><span class="muted small" style="flex:none">${esc(su)}</span></div></div>
     <div style="flex:1"><div class="muted small">כמה יש במלאי</div><input type="number" step="0.5" min="0" value="${esc(p.stock)}" placeholder="לא חובה" oninput="F.pills[${i}].stock=this.value===''?'':num(this.value)"></div>
     ${F.pills.length>1?`<button class="btn sm ghost" style="align-self:flex-end" onclick="rmPill(${i})">✕</button>`:''}</div>`).join('');
   formSum();
@@ -673,6 +673,7 @@ function guessIng(name){
   for(const k in DRUG_MAP){if(k.length>bl&&(n.startsWith(k)||n.includes(k))){best=DRUG_MAP[k];bl=k.length}}
   if(best)return best;
   if(/^[a-z\s\-]+$/i.test(n))return n;return''}
+/* (Hebrew names that are not in the dictionary are never sent to the online databases) */
 const SALTS=/\s+(hydrochloride|hcl|fumarate|sodium|potassium|besylate|maleate|succinate|tartrate|mesylate|citrate|sulfate|calcium|magnesium|dihydrate|monohydrate|hydrobromide|bromide|acetate|phosphate|dimesylate)\b/g;
 function saltless(g){g=(g||'').toLowerCase().trim();if(g.includes(' and '))return g;const b=g.replace(SALTS,'').trim();return b||g}
 /* ingredient to search with: the saved one (brand names in it are translated too), else from the name */
@@ -683,7 +684,10 @@ async function rxIngredient(term){
     const r=await fetch('https://rxnav.nlm.nih.gov/REST/approximateTerm.json?maxEntries=3&term='+encodeURIComponent(term));
     if(!r.ok)return'';const j=await r.json();
     const cands=(j.approximateGroup&&j.approximateGroup.candidate)||[];
+    const t=term.toLowerCase().replace(/[^a-z]/g,'');
     for(const c of cands){
+      const nm=(c.name||'').toLowerCase().replace(/[^a-z]/g,'');
+      if(!nm||!(nm.startsWith(t.slice(0,5))||t.startsWith(nm.slice(0,5))))continue;
       const r2=await fetch('https://rxnav.nlm.nih.gov/REST/rxcui/'+c.rxcui+'/related.json?tty=IN+MIN');
       if(!r2.ok)continue;const j2=await r2.json();
       const g=((j2.relatedGroup&&j2.relatedGroup.conceptGroup)||[]).flatMap(x=>x.conceptProperties||[]);
@@ -697,10 +701,11 @@ async function lookupIng(){
   const raw=($('#fIng').value||$('#fName').value).trim();
   const q=DRUG_MAP[raw.toLowerCase()]||guessIng(raw)||raw.toLowerCase();
   if(!q){$('#ingMsg').textContent='הקלד את שם התרופה או החומר הפעיל';return}
+  if(/[\u0590-\u05FF]/.test(q)){$('#ingMsg').innerHTML='⚠️ השם הזה לא נמצא במילון. הקלד כאן את <b>שם החומר הפעיל באנגלית</b>, כפי שהוא מופיע על האריזה או באתר הקופה (למשל lisdexamfetamine), ולחץ חיפוש.';$('#fIng').value='';$('#fIng').focus();return}
   $('#ingMsg').textContent='מחפש במאגר…';
   const L=await fdaLabel(q);
   if(L){const g=saltless(L.resolved||(L.openfda.generic_name||[q])[0]);$('#fIng').value=g;
-    $('#ingMsg').innerHTML=`✓ נמצא: <span dir="ltr">${esc(g)}</span>${L.openfda.brand_name?` (<span dir="ltr">${esc(L.openfda.brand_name[0])}</span>)`:''}`}
+    $('#ingMsg').innerHTML=(L.resolved?`⚠️ נמצא לפי שם דומה: <b dir="ltr">${esc(g)}</b> – ודא שזה החומר הפעיל שכתוב על האריזה.`:`✓ נמצא: <span dir="ltr">${esc(g)}</span>`)+(L.openfda.brand_name?` (<span dir="ltr">${esc(L.openfda.brand_name[0])}</span>)`:'')}
   else $('#ingMsg').innerHTML='לא נמצא מידע. נסה לכתוב את <b>שם החומר הפעיל</b> באנגלית (מופיע על האריזה, למשל sertraline). ייתכן גם שהתרופה לא משווקת בארה״ב.';
 }
 async function fdaQuery(term){
@@ -718,14 +723,14 @@ async function fdaLabel(term){
   let found=null,resolved='';
   try{
     found=await fdaQuery(term);
-    if(!found){const ing=await rxIngredient(term);if(ing&&ing!==term){found=await fdaQuery(ing);if(found)resolved=ing}}
+    if(!found&&/^[a-z0-9\s\-.,]+$/.test(term)){const ing=await rxIngredient(term);if(ing&&ing!==term){found=await fdaQuery(ing);if(found)resolved=ing}}
     if(!found&&term.includes(' ')){const first=term.split(' ')[0];if(first.length>3)found=await fdaQuery(first)}
   }catch(e){return null}
   if(found){const keep={openfda:found.openfda||{},resolved};
     ['indications_and_usage','purpose','adverse_reactions','drug_interactions','contraindications','warnings_and_cautions','warnings','boxed_warning','precautions','do_not_use','ask_doctor','stop_use','dosage_and_administration'].forEach(k=>{if(found[k])keep[k]=found[k].join('\n').slice(0,20000)});
     found=keep}
   fdaCache[ck]={t:Date.now(),d:found};
-  try{localStorage.setItem('medprof_fda',JSON.stringify(fdaCache))}catch(e){fdaCache={}}
+  try{localStorage.setItem('medprof_fda2',JSON.stringify(fdaCache))}catch(e){fdaCache={}}
   return found;
 }
 
