@@ -98,6 +98,19 @@ details.sec .txt{padding:0 13px 12px;font-size:14px;line-height:1.55;white-space
 .kv{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;font-size:15px}
 .kv b{color:var(--muted);font-weight:500}
 .disc{font-size:12.5px;color:var(--muted);line-height:1.5}
+table.wk{width:100%;border-collapse:collapse;table-layout:fixed;font-size:13px}
+table.wk th{font-weight:500;color:var(--muted);padding:2px 0 6px;cursor:pointer;width:11%}
+table.wk th:first-child{width:auto;cursor:default}
+table.wk th .wk-dn{font-size:15px;color:var(--ink);font-weight:600}
+table.wk th.wk-today .wk-dn{background:var(--pri);color:#fff;border-radius:50%;width:26px;height:26px;line-height:26px;margin:0 auto}
+table.wk td{text-align:center;padding:3px 0;border-top:1px solid var(--line)}
+table.wk td.wk-name{text-align:right;padding:4px 4px 4px 2px;line-height:1.2;overflow:hidden;text-overflow:ellipsis}
+table.wk td.wk-name div:first-child{font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+table.wk td.wk-per{text-align:right;font-weight:600;color:var(--pri);padding:8px 4px 2px;border-top:0}
+.wk-c{display:inline-grid;place-items:center;width:28px;height:28px;border-radius:50%;border:0;font-size:15px;padding:0;cursor:pointer}
+.wk-on{background:var(--ok);color:#fff}
+.wk-miss{background:#fff;border:2px solid #f3b4b4}
+.wk-f{background:#eef2f1;color:var(--muted);cursor:default}
 #printCard{display:none}
 @media print{
   body>*:not(#printCard){display:none!important}
@@ -153,7 +166,7 @@ details.sec .txt{padding:0 13px 12px;font-size:14px;line-height:1.55;white-space
 const SB_URL='https://pznpibrlcbjpcoxagxns.supabase.co';
 const SB_KEY='sb_publishable_PdsDUQ0Sy5if_s3p5EKbJA_E_HDfTwN';
 const TABLE='med_profile';
-const APP_VER='1.5.1';
+const APP_VER='1.6.0';
 const sb=supabase.createClient(SB_URL,SB_KEY);
 
 /* Brand names common in Israel (Hebrew + English) -> active ingredient as written in US labels */
@@ -638,7 +651,7 @@ function icsFor(m){
 
 /* ================= RENDER ================= */
 const TITLES={today:'היום',meds:'הטיפול התרופתי שלי',ix:'בדיקת התנגשויות',profile:'הפרופיל הרפואי'};
-document.querySelectorAll('nav.tabs button').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;render();window.scrollTo(0,0)});
+document.querySelectorAll('nav.tabs button').forEach(b=>b.onclick=()=>{if(b.dataset.tab==='today'&&tab==='today')viewDate=null;tab=b.dataset.tab;render();window.scrollTo(0,0)});
 $('#fab').onclick=()=>openMedForm();
 function render(){
   if(!user)return;
@@ -664,41 +677,133 @@ function alertsHtml(){
 }
 async function askNotif(){const p=await Notification.requestPermission();if(p==='granted'){localStorage.removeItem('medprof_notified_'+dkey(new Date()));checkNotify();toast('ההתראות הופעלו')}render()}
 
+/* ---- "היום" tab: day view with back/forward + week view ---- */
+let viewDate=null,todayMode='day';
+const DAYNAMES=['יום ראשון','יום שני','יום שלישי','יום רביעי','יום חמישי','יום שישי','שבת'];
+const midnight=d=>new Date(d.getFullYear(),d.getMonth(),d.getDate());
+const addDays=(d,n)=>{const x=new Date(d);x.setDate(x.getDate()+n);return x};
+function medStart(m){if(m.startDate)return m.startDate;if(m.created)return dkey(new Date(m.created));return null}
+/* scheduled doses of one day (active medicines that had already started by that day) */
+function dosesFor(d){
+  const wd=d.getDay(),dk=dkey(d),out=[];
+  state.meds.filter(m=>m.active!==false&&m.freq!=='prn').forEach(m=>{
+    const s=medStart(m);if(s&&dk<s)return;
+    if(!medDoseDays(m).includes(wd))return;
+    sortedSched(m).forEach(e=>out.push({m,t:e.time,items:e.items,k:dk+'|'+m.id+'|'+e.time}));
+  });
+  return out.sort((a,b)=>a.t.localeCompare(b.t));
+}
+const relDay=d=>{const n=Math.round((midnight(d)-midnight(new Date()))/864e5);return n===0?'היום':n===-1?'אתמול':n===1?'מחר':''};
+function goDay(n){viewDate=addDays(viewDate,n);render()}
+function goWeek(n){viewDate=addDays(viewDate,7*n);render()}
+function goToday(){viewDate=midnight(new Date());render()}
+function setMode(m){todayMode=m;render()}
+function openDay(dk){const [y,mo,d]=dk.split('-').map(Number);viewDate=new Date(y,mo-1,d);todayMode='day';render();window.scrollTo(0,0)}
+function modeBar(){
+  return `<div class="row" style="background:#e3ecea;border-radius:12px;padding:3px;margin-bottom:10px;gap:3px">
+    <button class="btn sm" style="flex:1;${todayMode==='day'?'':'background:none;color:var(--muted)'}" onclick="setMode('day')">📅 יום</button>
+    <button class="btn sm" style="flex:1;${todayMode==='week'?'':'background:none;color:var(--muted)'}" onclick="setMode('week')">🗓️ שבוע</button></div>`;
+}
 function renderToday(){
-  const now=new Date(), dk=dkey(now), wd=now.getDay();
+  if(!viewDate)viewDate=midnight(new Date());
+  if(todayMode==='week')return renderWeek();
+  const now=new Date(),todayK=dkey(now),d=viewDate,dk=dkey(d),wd=d.getDay();
+  const isToday=dk===todayK,isFuture=dk>todayK;
   const active=state.meds.filter(m=>m.active!==false);
-  const doses=[];
-  active.forEach(m=>{if(m.freq!=='prn'&&medDoseDays(m).includes(wd))sortedSched(m).forEach(e=>doses.push({m,t:e.time,items:e.items}))});
-  doses.sort((a,b)=>a.t.localeCompare(b.t));
+  const doses=dosesFor(d);
   const prn=active.filter(m=>m.freq==='prn');
-  const taken=doses.filter(d=>state.log[dk+'|'+d.m.id+'|'+d.t]).length;
-  let h=alertsHtml();
-  h+=`<div class="row between" style="margin:2px 4px 10px"><h2 style="margin:0;font-size:18px">${['יום ראשון','יום שני','יום שלישי','יום רביעי','יום חמישי','יום שישי','שבת'][wd]}, ${fmtDate(now)}</h2>
-  ${doses.length?`<span class="tag ${taken===doses.length?'ok':'gray'}">${taken}/${doses.length} נלקחו היום</span>`:''}</div>`;
-  if(!doses.length)h+=`<div class="card"><p class="muted" style="margin:0">${active.length?'אין תרופות קבועות להיום.':'עוד לא הוספת תרופות. עבור ללשונית "תרופות" ולחץ +'}</p></div>`;
+  const taken=doses.filter(x=>state.log[x.k]).length;
+  let h=(isToday?alertsHtml():'')+modeBar();
+  const rel=relDay(d);
+  h+=`<div class="card" style="padding:10px 12px"><div class="row between">
+    <button class="btn sm sec" style="font-size:20px;padding:4px 14px" onclick="goDay(-1)" aria-label="יום קודם">›</button>
+    <div style="text-align:center;flex:1"><div style="font-weight:700;font-size:17px">${DAYNAMES[wd]}${rel?` · <span style="color:var(--pri)">${rel}</span>`:''}</div>
+      <div class="muted small">${fmtDate(d)}${doses.length?` · ${isFuture?doses.length+' נטילות מתוכננות':taken+'/'+doses.length+' נלקחו'}`:''}</div></div>
+    <button class="btn sm sec" style="font-size:20px;padding:4px 14px" onclick="goDay(1)" aria-label="יום הבא">‹</button></div>
+    ${!isToday?`<button class="btn sm ghost block" style="margin-top:4px" onclick="goToday()">חזרה להיום</button>`:''}</div>`;
+  if(!doses.length)h+=`<div class="card"><p class="muted" style="margin:0">${active.length?'אין תרופות קבועות ביום הזה.':'עוד לא הוספת תרופות. עבור ללשונית "תרופות" ולחץ +'}</p></div>`;
   const cur=pad(now.getHours())+':'+pad(now.getMinutes());
   PERIODS.forEach(P=>{
-    const ds=doses.filter(d=>periodOf(d.t)===P.id);if(!ds.length)return;
-    const keys=ds.map(d=>dk+'|'+d.m.id+'|'+d.t);const tk=keys.filter(k=>state.log[k]).length;const all=tk===ds.length;
-    const isNow=periodOf(cur)===P.id;
+    const ds=doses.filter(x=>periodOf(x.t)===P.id);if(!ds.length)return;
+    const keys=ds.map(x=>x.k);const tk=keys.filter(k=>state.log[k]).length;const all=tk===ds.length;
+    const isNow=isToday&&periodOf(cur)===P.id;
     h+=`<div class="card" style="${isNow?'outline:2px solid var(--pri2);':''}"><div class="row between"><h2 style="margin:0">${P.ic} ${P.name}${isNow?' <span class="tag ok" style="vertical-align:middle">עכשיו</span>':''}</h2>
-      <span class="tag ${all?'ok':'gray'}">${tk}/${ds.length}</span></div>`;
-    ds.forEach(d=>{const k=dk+'|'+d.m.id+'|'+d.t,on=!!state.log[k];
-      h+=`<div class="dose"><span class="t">${d.t}</span><div class="n"><div style="font-weight:500">${esc(d.m.name)}</div>
-      <div class="muted small">${esc(itemsText(d.m,d.items))}${d.m.howTo?' · '+esc(d.m.howTo):''}</div></div>
-      <button class="check ${on?'on':''}" onclick="toggleTaken('${k}')">${on?'✓':''}</button></div>`});
-    if(ds.length>1)h+=`<button class="btn sm ${all?'ghost':'sec'}" style="margin-top:8px" onclick="markPeriod('${keys.join(',')}',${all})">${all?'ביטול הסימון':'✓ לקחתי את כל תרופות ה'+P.name}</button>`;
+      ${isFuture?'<span class="tag gray">מתוכנן</span>':`<span class="tag ${all?'ok':'gray'}">${tk}/${ds.length}</span>`}</div>`;
+    ds.forEach(x=>{const on=!!state.log[x.k];
+      h+=`<div class="dose"><span class="t">${x.t}</span><div class="n"><div style="font-weight:500">${esc(x.m.name)}</div>
+      <div class="muted small">${esc(itemsText(x.m,x.items))}${x.m.howTo?' · '+esc(x.m.howTo):''}</div></div>
+      ${isFuture?'<span class="muted small" style="width:38px;text-align:center">—</span>':`<button class="check ${on?'on':''}" onclick="toggleTaken('${x.k}')">${on?'✓':''}</button>`}</div>`});
+    if(!isFuture&&ds.length>1)h+=`<button class="btn sm ${all?'ghost':'sec'}" style="margin-top:8px" onclick="markPeriod('${keys.join(',')}',${all})">${all?'ביטול הסימון':'✓ לקחתי את כל תרופות ה'+P.name}</button>`;
     h+='</div>';
   });
-  if(prn.length){h+=`<div class="card"><h2>לפי הצורך</h2>`;
-    prn.forEach(m=>{const cnt=Object.keys(state.log).filter(k=>k.startsWith(dk+'|'+m.id+'|prn')).length;
-      h+=`<div class="dose"><div class="n"><div style="font-weight:500">${esc(m.name)}</div><div class="muted small">${esc(itemsText(m,m.prnItems))} · ${cnt?`נלקח היום ${cnt} פעמים · `:''}${stockLine(m)}</div></div>
-      <button class="btn sm sec" onclick="takePrn('${m.id}')">לקחתי עכשיו</button></div>`});
-    h+='</div>'}
-  h+=`<div class="card" id="remBox">${remHtml()}</div>`;
-  h+=`<p class="disc">המלאי מתעדכן אוטומטית לפי לוח הנטילה שהגדרת. סימון "נלקח" הוא למעקב בלבד.</p>`;
-  $('#main').innerHTML=h;loadRemPref();
+  if(prn.length){
+    if(isToday){h+=`<div class="card"><h2>לפי הצורך</h2>`;
+      prn.forEach(m=>{const cnt=Object.keys(state.log).filter(k=>k.startsWith(dk+'|'+m.id+'|prn')).length;
+        h+=`<div class="dose"><div class="n"><div style="font-weight:500">${esc(m.name)}</div><div class="muted small">${esc(itemsText(m,m.prnItems))} · ${cnt?`נלקח היום ${cnt} פעמים · `:''}${stockLine(m)}</div></div>
+        <button class="btn sm sec" onclick="takePrn('${m.id}')">לקחתי עכשיו</button></div>`});
+      h+='</div>'}
+    else if(!isFuture){const used=prn.map(m=>({m,c:Object.keys(state.log).filter(k=>k.startsWith(dk+'|'+m.id+'|prn')).length})).filter(x=>x.c);
+      if(used.length)h+=`<div class="card"><h2>לפי הצורך</h2>${used.map(x=>`<div class="small">${esc(x.m.name)} – נלקח ${x.c} פעמים</div>`).join('')}</div>`}
+  }
+  if(isToday)h+=`<div class="card" id="remBox">${remHtml()}</div>`;
+  h+=`<p class="disc">החלק ימינה/שמאלה כדי לעבור בין ימים. המלאי מתעדכן אוטומטית לפי לוח הנטילה; סימון "נלקח" הוא למעקב.</p>`;
+  $('#main').innerHTML=h;if(isToday)loadRemPref();
 }
+function renderWeek(){
+  const now=new Date(),todayK=dkey(now);
+  const start=addDays(viewDate,-viewDate.getDay()); // Sunday
+  const days=[...Array(7)].map((_,i)=>addDays(start,i));
+  const per=days.map(d=>({d,dk:dkey(d),doses:dosesFor(d)}));
+  /* rows: one per medicine+time that appears this week */
+  const rowMap={};
+  per.forEach(p=>p.doses.forEach(x=>{const id=x.m.id+'|'+x.t;if(!rowMap[id])rowMap[id]={m:x.m,t:x.t,items:x.items}}));
+  const rows=Object.values(rowMap).sort((a,b)=>a.t.localeCompare(b.t)||a.m.name.localeCompare(b.m.name));
+  let due=0,tk=0;const medStat={};
+  per.forEach(p=>{if(p.dk>todayK)return;p.doses.forEach(x=>{const nowT=pad(now.getHours())+':'+pad(now.getMinutes());
+    if(p.dk===todayK&&x.t>nowT&&!state.log[x.k])return;
+    due++;const on=!!state.log[x.k];if(on)tk++;
+    const s=medStat[x.m.id]=medStat[x.m.id]||{m:x.m,due:0,tk:0};s.due++;if(on)s.tk++})});
+  const pct=due?Math.round(tk/due*100):null;
+  let h=modeBar();
+  h+=`<div class="card" style="padding:10px 12px"><div class="row between">
+    <button class="btn sm sec" style="font-size:20px;padding:4px 14px" onclick="goWeek(-1)" aria-label="שבוע קודם">›</button>
+    <div style="text-align:center;flex:1"><div style="font-weight:700;font-size:17px">${pad(days[0].getDate())}/${pad(days[0].getMonth()+1)} – ${fmtDate(days[6])}</div>
+      <div class="muted small">${dkey(days[0])<=todayK&&todayK<=dkey(days[6])?'השבוע':dkey(days[6])<todayK?'שבוע שעבר':'שבוע הבא'}</div></div>
+    <button class="btn sm sec" style="font-size:20px;padding:4px 14px" onclick="goWeek(1)" aria-label="שבוע הבא">‹</button></div>
+    ${!(dkey(days[0])<=todayK&&todayK<=dkey(days[6]))?`<button class="btn sm ghost block" style="margin-top:4px" onclick="goToday()">חזרה לשבוע הנוכחי</button>`:''}</div>`;
+  if(due){const col=pct>=90?'var(--ok)':pct>=70?'#f59e0b':'var(--bad)';
+    h+=`<div class="card"><div class="row between"><h2 style="margin:0">נלקחו ${tk} מתוך ${due}</h2><span style="font-size:22px;font-weight:700;color:${col}">${pct}%</span></div>
+    <div class="stockbar" style="height:10px"><i style="width:${Math.max(3,pct)}%;background:${col}"></i></div>
+    <div class="muted small" style="margin-top:6px">נספרות רק נטילות שזמנן כבר עבר.</div></div>`}
+  if(!rows.length){h+=`<div class="card"><p class="muted" style="margin:0">אין תרופות קבועות בשבוע הזה.</p></div>`;$('#main').innerHTML=h;return}
+  /* grid */
+  const nowT=pad(now.getHours())+':'+pad(now.getMinutes());
+  const cell=(p,r)=>{const x=p.doses.find(q=>q.m.id===r.m.id&&q.t===r.t);
+    if(!x)return`<td class="wk-x"></td>`;
+    const on=!!state.log[x.k];const future=p.dk>todayK||(p.dk===todayK&&x.t>nowT&&!on);
+    if(future)return`<td><span class="wk-c wk-f">·</span></td>`;
+    return`<td><button class="wk-c ${on?'wk-on':'wk-miss'}" onclick="toggleTaken('${x.k}')" aria-label="${on?'נלקח':'לא סומן'}">${on?'✓':''}</button></td>`};
+  h+=`<div class="card" style="padding:10px 6px"><table class="wk"><thead><tr><th></th>${per.map(p=>`<th class="${p.dk===todayK?'wk-today':''}" onclick="openDay('${p.dk}')"><div>${DAYS_HE[p.d.getDay()]}</div><div class="wk-dn">${p.d.getDate()}</div></th>`).join('')}</tr></thead><tbody>`;
+  PERIODS.forEach(P=>{const rs=rows.filter(r=>periodOf(r.t)===P.id);if(!rs.length)return;
+    h+=`<tr><td colspan="8" class="wk-per">${P.ic} ${P.name}</td></tr>`;
+    rs.forEach(r=>{h+=`<tr><td class="wk-name"><div>${esc(r.m.name)}</div><div class="muted">${r.t}</div></td>${per.map(p=>cell(p,r)).join('')}</tr>`})});
+  h+=`</tbody></table>
+  <div class="row wrap small muted" style="gap:12px;justify-content:center;margin-top:10px">
+   <span><span class="wk-c wk-on" style="display:inline-grid;width:18px;height:18px;font-size:11px">✓</span> נלקח</span>
+   <span><span class="wk-c wk-miss" style="display:inline-grid;width:18px;height:18px"></span> לא סומן</span>
+   <span><span class="wk-c wk-f" style="display:inline-grid;width:18px;height:18px">·</span> מתוכנן</span></div>
+  <div class="muted small" style="text-align:center;margin-top:6px">לחיצה על משבצת מסמנת או מבטלת · לחיצה על יום פותחת אותו</div></div>`;
+  const st=Object.values(medStat);
+  if(st.length)h+=`<div class="card"><h2>לפי תרופה</h2>${st.map(s=>{const p=Math.round(s.tk/s.due*100);const c=p>=90?'var(--ok)':p>=70?'#f59e0b':'var(--bad)';
+    return`<div style="margin:8px 0"><div class="row between small"><b>${esc(s.m.name)}</b><span>${s.tk}/${s.due} · ${p}%</span></div><div class="stockbar"><i style="width:${Math.max(3,p)}%;background:${c}"></i></div></div>`}).join('')}</div>`;
+  $('#main').innerHTML=h;
+}
+/* swipe between days / weeks on the "היום" tab (RTL: swipe right = forward) */
+(function(){let x0=null,y0=null;
+  document.addEventListener('touchstart',e=>{if(tab!=='today'||$('#sheetRoot').innerHTML||e.target.closest('.wk'))return;x0=e.touches[0].clientX;y0=e.touches[0].clientY},{passive:true});
+  document.addEventListener('touchend',e=>{if(x0==null)return;const dx=e.changedTouches[0].clientX-x0,dy=e.changedTouches[0].clientY-y0;x0=null;
+    if(Math.abs(dx)>70&&Math.abs(dx)>Math.abs(dy)*1.5){const n=dx>0?1:-1;if(todayMode==='week')goWeek(n);else goDay(n)}},{passive:true});
+})();
 const PERIODS=[{id:'m',name:'בוקר',ic:'☀️',from:'04:00',to:'11:59'},{id:'n',name:'צהריים',ic:'🌤️',from:'12:00',to:'16:59'},{id:'e',name:'ערב',ic:'🌙',from:'17:00',to:'21:59'},{id:'l',name:'לילה',ic:'🌌',from:'22:00',to:'03:59'}];
 function periodOf(t){if(t>='04:00'&&t<'12:00')return'm';if(t>='12:00'&&t<'17:00')return'n';if(t>='17:00'&&t<'22:00')return'e';return'l'}
 function markPeriod(keys,unmark){keys.split(',').forEach(k=>{if(unmark)unmarkKey(k);else if(!state.log[k])state.log[k]=Date.now()});pruneLog();save();render()}
