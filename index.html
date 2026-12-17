@@ -153,7 +153,7 @@ details.sec .txt{padding:0 13px 12px;font-size:14px;line-height:1.55;white-space
 const SB_URL='https://pznpibrlcbjpcoxagxns.supabase.co';
 const SB_KEY='sb_publishable_PdsDUQ0Sy5if_s3p5EKbJA_E_HDfTwN';
 const TABLE='med_profile';
-const APP_VER='1.4.0';
+const APP_VER='1.5.0';
 const sb=supabase.createClient(SB_URL,SB_KEY);
 
 /* Brand names common in Israel (Hebrew + English) -> active ingredient as written in US labels */
@@ -320,6 +320,61 @@ $('#gBtn').onclick=()=>sb.auth.signInWithOAuth({provider:'google',options:{redir
 $('#inBtn').onclick=async()=>{const {error}=await sb.auth.signInWithPassword({email:$('#email').value.trim(),password:$('#pass').value});if(error)$('#loginMsg').textContent='שגיאה: '+error.message};
 $('#upBtn').onclick=async()=>{const {error}=await sb.auth.signUp({email:$('#email').value.trim(),password:$('#pass').value,options:{emailRedirectTo:location.origin+location.pathname}});$('#loginMsg').textContent=error?'שגיאה: '+error.message:'נשלח אליך מייל לאישור ההרשמה'};
 
+
+/* ================= REMINDERS (push) ================= */
+let remPref=null,remPid=null;
+const pushOK=()=>'serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window;
+function b64u8(s){s=s.replace(/-/g,'+').replace(/_/g,'/');s+='='.repeat((4-s.length%4)%4);const b=atob(s);return Uint8Array.from(b,c=>c.charCodeAt(0))}
+async function loadRemPref(force){
+  if(!curPid)return;
+  if(force||remPid!==curPid||!remPref){remPid=curPid;const {data}=await sb.from('med_reminder_prefs').select('enabled,nudge').eq('profile_id',curPid).maybeSingle();remPref=data||{enabled:false,nudge:true}}
+  const el=$('#remBox');if(el)el.innerHTML=remHtml();
+}
+function remHtml(){
+  const p=profiles.find(x=>x.id===curPid);const nm=p?p.name:'';
+  if(!pushOK())return`<h2>🔔 תזכורות לנטילה</h2><p class="muted small">הדפדפן הזה לא תומך בהתראות. באייפון צריך קודם להוסיף את האפליקציה למסך הבית (שיתוף ← "הוסף למסך הבית") ולפתוח אותה משם.</p>`;
+  if(!remPref)return`<h2>🔔 תזכורות לנטילה</h2><p class="muted small">טוען…</p>`;
+  if(!remPref.enabled||Notification.permission!=='granted')return`<h2>🔔 תזכורות לנטילה</h2>
+    <p class="muted small">קבל התראה בטלפון בכל שעת נטילה של ${esc(nm)}, עם כפתור "✓ לקחתי". ההתראות מגיעות גם כשהאפליקציה סגורה.</p>
+    <button class="btn block" onclick="enableRem()">הפעלת תזכורות</button>`;
+  return`<div class="row between"><h2 style="margin:0">🔔 תזכורות לנטילה</h2><span class="tag ok">פעיל</span></div>
+    <p class="muted small">תקבל התראה בכל שעת נטילה של ${esc(nm)}, בכל מכשיר שבו הפעלת תזכורות. תרופות שכבר סומנו כ"נלקח" לא יופיעו בהתראה.</p>
+    <label class="row" style="gap:8px;margin:6px 0"><input type="checkbox" style="width:auto" ${remPref.nudge?'checked':''} onchange="setNudge(this.checked)"><span>תזכורת נוספת אחרי 30 דקות אם עוד לא סומן</span></label>
+    <div class="row wrap" style="gap:8px;margin-top:6px"><button class="btn sm sec" onclick="testRem()">שליחת התראת בדיקה</button><button class="btn sm ghost" onclick="disableRem()">כיבוי</button></div>`;
+}
+async function enableRem(){
+  try{
+    const perm=await Notification.requestPermission();if(perm!=='granted')return toast('צריך לאשר התראות בהגדרות הדפדפן');
+    const reg=await navigator.serviceWorker.ready;
+    const {data,error}=await sb.functions.invoke('med-reminders',{body:{action:'key'}});
+    if(error||!data||!data.publicKey)return toast('שגיאה בהפעלה – נסה שוב');
+    let sub=await reg.pushManager.getSubscription();
+    if(!sub)sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64u8(data.publicKey)});
+    const j=sub.toJSON();
+    const r1=await sb.from('med_push_subs').upsert({endpoint:j.endpoint,user_id:user.id,p256dh:j.keys.p256dh,auth:j.keys.auth,ua:navigator.userAgent.slice(0,200),updated_at:new Date().toISOString()});
+    if(r1.error)return toast('שגיאה: '+r1.error.message);
+    const r2=await sb.from('med_reminder_prefs').upsert({profile_id:curPid,user_id:user.id,enabled:true,nudge:remPref?remPref.nudge:true,updated_at:new Date().toISOString()});
+    if(r2.error)return toast('שגיאה: '+r2.error.message);
+    await loadRemPref(true);toast('התזכורות הופעלו ✓');
+  }catch(e){toast('לא הצלחתי להפעיל: '+(e.message||e))}
+}
+async function setNudge(v){await sb.from('med_reminder_prefs').update({nudge:v,updated_at:new Date().toISOString()}).eq('profile_id',curPid).eq('user_id',user.id);remPref.nudge=v}
+async function disableRem(){await sb.from('med_reminder_prefs').update({enabled:false,updated_at:new Date().toISOString()}).eq('profile_id',curPid).eq('user_id',user.id);await loadRemPref(true);toast('התזכורות כובו')}
+async function testRem(){const {data,error}=await sb.functions.invoke('med-reminders',{body:{action:'test'}});
+  if(error)return toast('שגיאה בשליחה');toast(data&&data.sent?'נשלחה התראת בדיקה ✓':'לא נמצא מכשיר רשום – כבה והפעל מחדש')}
+/* opened from a notification: ?take=<pid>~<keys> marks doses as taken, ?p=<pid> opens that profile */
+let pendingNav=null;
+(function(){const sp=new URLSearchParams(location.search);if(sp.get('take')||sp.get('p')){pendingNav={take:sp.get('take'),p:sp.get('p')};history.replaceState(null,'',location.pathname)}})();
+if('serviceWorker' in navigator)navigator.serviceWorker.addEventListener('message',e=>{if(e.data&&e.data.type==='nav'){const u=new URL(e.data.url,location.href);pendingNav={take:u.searchParams.get('take'),p:u.searchParams.get('p')};runPendingNav()}});
+async function runPendingNav(){
+  if(!pendingNav||!user||!profiles.length)return;const N=pendingNav;pendingNav=null;
+  let pid=N.p,keys=[];if(N.take){const [a,b]=N.take.split('~');pid=a;keys=(b||'').split(',').filter(Boolean)}
+  if(pid&&pid!==curPid&&profiles.find(x=>x.id===pid))await openProfile(pid);
+  tab='today';
+  if(keys.length&&pid===curPid&&state){keys.forEach(k=>{if(!state.log[k])state.log[k]=Date.now()});save();toast('סומן כנלקח ✓')}
+  render();
+}
+
 /* ================= PROFILES & SYNC (v1.4: shared profiles) ================= */
 let profiles=[], curPid=null, rev=0, dirty=false, chan=null, pushing=false;
 const LSP=pid=>'medprof_p_'+pid;
@@ -335,8 +390,11 @@ async function startApp(){
   if(jc&&ok){localStorage.removeItem('medprof_join');if(await joinCode(jc))return}
   if(ok&&!profiles.length)await migrateLegacy();
   if(!profiles.length){state=null;curPid=null;updHeader();render();setSync(ok?'':'לא מחובר לענן');return}
-  let pid=localStorage.getItem(curKey());if(!profiles.find(p=>p.id===pid))pid=profiles[0].id;
+  let pid=localStorage.getItem(curKey());
+  if(pendingNav){const np=pendingNav.take?pendingNav.take.split('~')[0]:pendingNav.p;if(np)pid=np}
+  if(!profiles.find(p=>p.id===pid))pid=profiles[0].id;
   await openProfile(pid);
+  runPendingNav();
 }
 async function loadProfiles(){
   const {data,error}=await sb.from('med_profiles').select('id,name,owner,created_at').order('created_at');
@@ -357,7 +415,7 @@ async function migrateLegacy(){
 }
 async function openProfile(pid){
   if(chan){sb.removeChannel(chan);chan=null}
-  curPid=pid;localStorage.setItem(curKey(),pid);
+  curPid=pid;localStorage.setItem(curKey(),pid);remPref=null;
   let local=null;try{local=JSON.parse(localStorage.getItem(LSP(pid)))}catch(e){}
   state=Object.assign(blank(),local?local.data:{});rev=local?local.rev||0:0;dirty=local?!!local.dirty:false;
   ixResult=null;updHeader();render();
@@ -637,8 +695,9 @@ function renderToday(){
       h+=`<div class="dose"><div class="n"><div style="font-weight:500">${esc(m.name)}</div><div class="muted small">${esc(itemsText(m,m.prnItems))} · ${cnt?`נלקח היום ${cnt} פעמים · `:''}${stockLine(m)}</div></div>
       <button class="btn sm sec" onclick="takePrn('${m.id}')">לקחתי עכשיו</button></div>`});
     h+='</div>'}
+  h+=`<div class="card" id="remBox">${remHtml()}</div>`;
   h+=`<p class="disc">המלאי מתעדכן אוטומטית לפי לוח הנטילה שהגדרת. סימון "נלקח" הוא למעקב בלבד.</p>`;
-  $('#main').innerHTML=h;
+  $('#main').innerHTML=h;loadRemPref();
 }
 const PERIODS=[{id:'m',name:'בוקר',ic:'☀️',from:'04:00',to:'11:59'},{id:'n',name:'צהריים',ic:'🌤️',from:'12:00',to:'16:59'},{id:'e',name:'ערב',ic:'🌙',from:'17:00',to:'21:59'},{id:'l',name:'לילה',ic:'🌌',from:'22:00',to:'03:59'}];
 function periodOf(t){if(t>='04:00'&&t<'12:00')return'm';if(t>='12:00'&&t<'17:00')return'n';if(t>='17:00'&&t<'22:00')return'e';return'l'}
@@ -930,56 +989,139 @@ async function openInfo(id){
 }
 
 /* ================= INTERACTIONS ================= */
-function termsFor(m,L){
-  const set=new Set();
-  const add=s=>{s=(s||'').toLowerCase().trim();if(s.length>=3){set.add(s);const b=saltless(s);if(b.length>=3)set.add(b)}};
-  add(ingOf(m));
-  if(L){const o=L.openfda;(o.generic_name||[]).forEach(g=>g.toLowerCase().split(/ and |, /).forEach(add));(o.substance_name||[]).forEach(add);
-    (o.pharm_class_epc||[]).forEach(c=>{c=c.replace(/\s*\[EPC\]/i,'').toLowerCase();add(c);(CLASS_SYN[c]||[]).forEach(add)})}
-  (m.ingredient||'').split(/ and |, /).forEach(add);
-  return[...set];
+/* ---- interaction check v2: only interaction sections, only "interaction" sentences, Hebrew explanation ---- */
+/* drug families by ingredient (labels often warn about a family, e.g. "serotonergic drugs", not a name) */
+const FAMILY=[
+ {ings:['sertraline','escitalopram','citalopram','fluoxetine','paroxetine','fluvoxamine','vortioxetine'],he:'נוגדי דיכאון מסוג SSRI',terms:['ssri','ssris','selective serotonin reuptake inhibitor','selective serotonin reuptake inhibitors','serotonergic drugs','serotonergic agents','serotonergic','antidepressants']},
+ {ings:['venlafaxine','duloxetine','desvenlafaxine'],he:'נוגדי דיכאון מסוג SNRI',terms:['snri','snris','serotonin and norepinephrine reuptake inhibitor','serotonin norepinephrine reuptake inhibitors','serotonergic drugs','serotonergic agents','serotonergic','antidepressants']},
+ {ings:['mirtazapine','trazodone','bupropion','agomelatine'],he:'נוגדי דיכאון',terms:['antidepressants']},
+ {ings:['lithium carbonate','lithium'],he:'ליתיום',terms:['lithium','serotonergic drugs']},
+ {ings:['tramadol','oxycodone','oxycodone and acetaminophen'],he:'אופיואידים',terms:['opioid','opioids','opioid analgesics','cns depressants','serotonergic drugs']},
+ {ings:['lisdexamfetamine','methylphenidate','atomoxetine'],he:'תרופות ממריצות (ADHD)',terms:['cns stimulants','cns stimulant','stimulants','amphetamine','amphetamines','sympathomimetic','sympathomimetics']},
+ {ings:['lamotrigine','valproic acid','carbamazepine','oxcarbazepine','levetiracetam','topiramate','pregabalin','gabapentin'],he:'תרופות נוגדות פרכוסים',terms:['antiepileptic drugs','antiepileptics','anticonvulsants','aeds']},
+ {ings:['quetiapine','olanzapine','risperidone','aripiprazole','clozapine','haloperidol','lurasidone'],he:'תרופות אנטי-פסיכוטיות',terms:['antipsychotic','antipsychotics','antipsychotic drugs','cns depressants']},
+ {ings:['clonazepam','diazepam','lorazepam','alprazolam','brotizolam','zolpidem','zopiclone'],he:'תרופות הרגעה ושינה',terms:['benzodiazepine','benzodiazepines','sedatives','hypnotics','sedative-hypnotics','cns depressants']},
+ {ings:['ibuprofen','naproxen','diclofenac','etoricoxib','celecoxib','aspirin','dipyrone'],he:'נוגדי דלקת (NSAIDs)',terms:['nsaid','nsaids','nonsteroidal anti-inflammatory drugs','non-steroidal anti-inflammatory drugs']},
+ {ings:['warfarin','apixaban','rivaroxaban','dabigatran','edoxaban'],he:'מדללי דם',terms:['anticoagulant','anticoagulants','oral anticoagulants']},
+ {ings:['clopidogrel','ticagrelor','aspirin'],he:'נוגדי טסיות',terms:['antiplatelet','antiplatelet agents','antiplatelet drugs','platelet aggregation inhibitors']},
+ {ings:['omeprazole','esomeprazole','lansoprazole','pantoprazole'],he:'מעכבי משאבת פרוטונים',terms:['proton pump inhibitor','proton pump inhibitors','ppi','ppis']},
+ {ings:['amlodipine','ramipril','enalapril','losartan','valsartan','candesartan','atenolol','metoprolol','bisoprolol','propranolol','carvedilol','furosemide','hydrochlorothiazide','spironolactone'],he:'תרופות ללחץ דם',terms:['antihypertensive','antihypertensives','antihypertensive agents','antihypertensive drugs']},
+ {ings:['atorvastatin','simvastatin','rosuvastatin'],he:'סטטינים',terms:['statin','statins','hmg-coa reductase inhibitors']},
+ {ings:['metformin','sitagliptin','sitagliptin and metformin','empagliflozin','dapagliflozin','semaglutide'],he:'תרופות לסוכרת',terms:['antidiabetic','antidiabetic agents','insulin secretagogues','hypoglycemic agents']},
+];
+const famOf=ing=>FAMILY.filter(f=>f.ings.includes(saltless(ing)));
+/* which phrases in a label stand for medicine m: its own names (direct) and its families */
+function termsFor2(m,L){
+  const names=new Set(),fams=[];
+  const addN=s=>{s=(s||'').toLowerCase().trim();if(s.length>=4){names.add(s);const b=saltless(s);if(b.length>=4)names.add(b)}};
+  const ing=ingOf(m);ing.split(/ and |, /).forEach(addN);
+  if(L){const o=L.openfda||{};(o.generic_name||[]).forEach(g=>g.toLowerCase().split(/ and |, /).forEach(addN));(o.substance_name||[]).forEach(addN);(o.brand_name||[]).forEach(addN)}
+  ing.split(/ and |, /).forEach(i=>famOf(i).forEach(f=>fams.push(f)));
+  if(saltless(ing)==='lisdexamfetamine'){['amphetamine','dextroamphetamine'].forEach(addN)}
+  return{names:[...names],fams};
 }
-function ixText(L){return['boxed_warning','contraindications','drug_interactions','warnings_and_cautions','warnings','precautions','do_not_use','ask_doctor'].map(k=>L[k]||'').join('\n')}
-function findHits(text,terms){
-  const sents=text.split(/(?<=[.;])\s+/);const out=[];const used=new Set();
+/* only the parts of a label that talk about interactions */
+function ixSections(L){
+  const parts=[];
+  ['boxed_warning','contraindications','drug_interactions','do_not_use','ask_doctor'].forEach(k=>{if(L[k])parts.push(L[k])});
+  if(!L.drug_interactions){ /* older labels keep interactions inside "precautions" */
+    const p=L.precautions||L.warnings_and_cautions||'';const i=p.search(/drug interactions/i);
+    if(i>=0){let seg=p.slice(i,i+12000);const end=seg.slice(30).search(/\b(Pregnancy|Carcinogenesis|Nursing Mothers|Pediatric Use|Geriatric Use|Laboratory Tests|Information for Patients)\b/);if(end>0)seg=seg.slice(0,end+30);parts.push(seg)}
+  }
+  return parts.join('\n');
+}
+const CUE=/concomitant|coadminist|co-administ|combination|combined|together|interact|use with|used with|taking|inhibit|induc|increase|decrease|elevat|reduc|level|concentration|exposure|plasma|avoid|contraindicated|risk|caution|monitor|adjust|potentiat|enhance|additive/i;
+function findHits2(text,terms){
+  const sents=text.replace(/\s+/g,' ').split(/(?<=[.;:])\s+(?=[A-Z(•\-0-9])/);const out=[];const used=new Set();
   for(const t of terms){const re=new RegExp('\\b'+t.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'\\b','i');
-    sents.forEach((s,i)=>{if(!used.has(i)&&re.test(s)){used.add(i);out.push({t,s})}})}
+    sents.forEach((s,i)=>{if(!used.has(i)&&s.length<900&&re.test(s)&&CUE.test(s)){used.add(i);out.push({t,s})}})}
   return out;
 }
-let ixRunning=false,ixResult=null;
-function renderIx(){
-  const act=state.meds.filter(m=>m.active!==false);
-  let h=`<div class="card"><h2>בדיקת התנגשויות בין התרופות</h2><p class="muted small">הבדיקה עוברת על העלון של כל תרופה ומחפשת בו אזכור של התרופות האחרות שלך (לפי חומר פעיל וקבוצה תרופתית).</p>
-  <button class="btn block" onclick="runIx()" ${act.length<2||ixRunning?'disabled':''}>${ixRunning?'בודק…':'בדוק עכשיו ('+act.length+' תרופות פעילות)'}</button>
-  ${act.length<2?'<p class="muted small">צריך לפחות שתי תרופות פעילות.</p>':''}</div>`;
-  const al=allergyConflicts();
-  if(al.length)h+=`<div class="alert bad"><span class="ic">🚫</span><div><b>התאמה לאלרגיה שרשמת</b><div class="small">${al.map(esc).join('<br>')}</div></div></div>`;
-  if(ixResult){
-    if(ixResult.missing.length)h+=`<div class="alert info"><span class="ic">🔍</span><div class="small">לא נמצא מידע במאגר עבור: ${ixResult.missing.map(esc).join(', ')}. התרופות האלה לא נבדקו – כדאי לבדוק מולן עם רוקח.</div></div>`;
-    if(!ixResult.pairs.length)h+=`<div class="alert info" style="background:var(--okSoft);color:#14532d"><span class="ic">✅</span><div>לא נמצאו אזכורים של התרופות שלך זו בעלון של זו.<div class="small">זה לא מבטיח שאין התנגשות – מומלץ לאשר עם רוקח.</div></div></div>`;
-    ixResult.pairs.forEach(p=>{h+=`<div class="ix"><div class="row between"><b>${esc(p.a)} ↔ ${esc(p.b)}</b><span class="tag warn">${p.hits.length} אזכורים</span></div>
-      <div class="small muted">בעלון של ${esc(p.a)} מוזכר: <span dir="ltr">${[...new Set(p.hits.map(x=>x.t))].map(esc).join(', ')}</span></div>
-      ${p.hits.slice(0,3).map(x=>`<div class="snip">…${hl(x.s.slice(0,450),x.t)}…</div>`).join('')}
-      <a class="small" href="${trLink(p.hits.slice(0,3).map(x=>x.s).join(' '))}" target="_blank" rel="noopener">🌐 תרגום לעברית</a></div>`});
-    h+=`<p class="muted small">נבדק ב-${ixResult.at}</p>`;
-  }
-  h+=`<p class="disc">⚠️ זו בדיקה אוטומטית לפי טקסט העלונים האמריקאיים (openFDA), ולא כל התנגשות מופיעה בהם. היא לא מחליפה בדיקה של רוקח או רופא. לפני שינוי בטיפול – התייעץ איתם.</p>`;
-  $('#main').innerHTML=h;
+const EFFECTS=[
+ [/serotonin syndrome|serotonergic/i,'סיכון לתסמונת סרוטונין: אי-שקט, בלבול, חום, הזעה, רעד ודופק מהיר'],
+ [/bleed|hemorrhag|anticoagul|platelet/i,'סיכון מוגבר לדימום'],
+ [/\bqt\b|qtc|torsade|arrhythm/i,'השפעה על קצב הלב (הארכת QT)'],
+ [/respiratory depression/i,'סיכון לדיכוי נשימתי'],
+ [/cns depress|sedat|drowsi|somnolence|psychomotor/i,'ישנוניות, האטה וירידה בערנות'],
+ [/seizure|convuls/i,'סיכון לפרכוסים'],
+ [/neuroleptic malignant/i,'סיכון לתסמונת נוירולפטית ממאירה'],
+ [/hypertensi|blood pressure/i,'השפעה על לחץ הדם'],
+ [/hypotension|orthostatic/i,'ירידה בלחץ הדם וסחרחורת'],
+ [/hyponatremia|sodium/i,'ירידה ברמת הנתרן בדם'],
+ [/hypoglyc/i,'ירידה ברמת הסוכר בדם'],
+ [/hyperkal|potassium/i,'עלייה באשלגן בדם'],
+ [/rash|stevens|toxic epidermal/i,'סיכון לפריחה עורית חמורה'],
+ [/toxicity|toxic/i,'סיכון לרעילות'],
+ [/(increas|elevat|higher|rais)\w*[^.]{0,60}(level|concentration|exposure|auc|plasma)|(level|concentration|exposure|auc)s?[^.]{0,40}(increas|elevat|higher)|inhibit\w* (the )?(metabolism|clearance)/i,'עלייה ברמה של אחת התרופות בדם – ייתכן צורך בהתאמת מינון'],
+ [/(decreas|reduc|lower)\w*[^.]{0,60}(level|concentration|exposure|auc|plasma|efficacy|effectiveness)|induc\w* (the )?(metabolism|clearance)/i,'ירידה ברמה או ביעילות של אחת התרופות'],
+];
+function sevOf(s){
+  if(/contraindicat|do not (use|take|administer|coadminister)|must not|should not be (used|taken|coadministered)/i.test(s))return 3;
+  if(/avoid|not recommended|fatal|life[- ]threatening|serious|serotonin syndrome|torsade|respiratory depression|profound sedation|coma|death/i.test(s))return 2;
+  return 1;
 }
-function hl(s,t){return esc(s).replace(new RegExp('\\b('+t.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+')\\b','ig'),'<span class="hit">$1</span>')}
+const SEV={3:{t:'אסור לשלב לפי העלון',c:'bad',do:'העלון אוסר את השילוב. אל תשנה טיפול לבד – פנה לרופא או לרוקח בהקדם, לפני הנטילה הבאה אם אפשר.'},
+           2:{t:'שילוב שדורש זהירות',c:'warn',do:'השילוב אפשרי לפעמים, אבל דורש מעקב. ודא שהרופא שרשם יודע שאתה לוקח את שתי התרופות, ושאל את הרוקח על סימנים שצריך לשים לב אליהם.'},
+           1:{t:'לשים לב',c:'gray',do:'בדרך כלל אפשר לשלב, לפעמים עם מעקב או התאמת מינון. כדאי להזכיר את זה לרופא או לרוקח.'}};
+let ixRunning=false,ixResult=null;
 async function runIx(){
   ixRunning=true;renderIx();
   const act=state.meds.filter(m=>m.active!==false);
   const labels={};const missing=[];
   for(const m of act){const ing=ingOf(m);labels[m.id]=ing?await fdaLabel(ing):null;if(!labels[m.id])missing.push(m.name)}
   const pairs=[];
-  for(const a of act){const La=labels[a.id];if(!La)continue;const txt=ixText(La);
-    for(const b of act){if(a.id===b.id)continue;
-      const selfTerms=new Set(termsFor(a,La));
-      const terms=termsFor(b,labels[b.id]).filter(t=>!selfTerms.has(t));
-      const hits=findHits(txt,terms);if(hits.length)pairs.push({a:a.name,b:b.name,hits})}}
+  for(let i=0;i<act.length;i++)for(let j=i+1;j<act.length;j++){
+    const A=act[i],B=act[j];const found=[];
+    for(const [x,y] of [[A,B],[B,A]]){const Lx=labels[x.id];if(!Lx)continue;
+      const txt=ixSections(Lx);const tx=termsFor2(x,Lx),ty=termsFor2(y,labels[y.id]);
+      const own=new Set([...tx.names,...tx.fams.flatMap(f=>f.terms)]);
+      const direct=findHits2(txt,ty.names.filter(t=>!own.has(t))).map(h=>({...h,src:x.name,other:y.name,via:null}));
+      let fam=[];ty.fams.forEach(f=>{const ts=f.terms.filter(t=>!own.has(t));fam=fam.concat(findHits2(txt,ts).filter(h=>!direct.some(d=>d.s===h.s)).map(h=>({...h,src:x.name,other:y.name,via:f.he})))});
+      found.push(...direct,...fam);
+    }
+    const checked=!!(labels[A.id]||labels[B.id]);
+    if(!found.length){pairs.push({a:A.name,b:B.name,hits:[],sev:0,checked});continue}
+    const all=found.map(h=>h.s).join(' ');
+    const sev=Math.max(...found.map(h=>sevOf(h.s)));
+    const eff=[];EFFECTS.forEach(([re,he])=>{if(re.test(all)&&!eff.includes(he))eff.push(he)});
+    pairs.push({a:A.name,b:B.name,hits:found,sev,eff,checked});
+  }
+  pairs.sort((x,y)=>y.sev-x.sev);
   ixResult={pairs,missing,at:new Date().toLocaleString('he-IL')};ixRunning=false;renderIx();
 }
+function renderIx(){
+  const act=state.meds.filter(m=>m.active!==false);
+  let h=`<div class="card"><h2>בדיקת התנגשויות בין התרופות</h2><p class="muted small">לכל זוג תרופות נבדק אם העלון של אחת מהן מזהיר משילוב עם השנייה, בשמה או לפי הקבוצה שלה (למשל "נוגדי דיכאון").</p>
+  <button class="btn block" onclick="runIx()" ${act.length<2||ixRunning?'disabled':''}>${ixRunning?'בודק…':'בדוק עכשיו ('+act.length+' תרופות פעילות)'}</button>
+  ${act.length<2?'<p class="muted small">צריך לפחות שתי תרופות פעילות.</p>':''}</div>`;
+  const al=allergyConflicts();
+  if(al.length)h+=`<div class="alert bad"><span class="ic">🚫</span><div><b>התאמה לאלרגיה שרשמת</b><div class="small">${al.map(esc).join('<br>')}</div></div></div>`;
+  if(ixResult){
+    const R=ixResult,hit=R.pairs.filter(p=>p.sev),clean=R.pairs.filter(p=>!p.sev&&p.checked),unk=R.pairs.filter(p=>!p.checked);
+    const n3=hit.filter(p=>p.sev===3).length,n2=hit.filter(p=>p.sev===2).length,n1=hit.filter(p=>p.sev===1).length;
+    h+=`<div class="card"><h2>סיכום</h2><div class="kv">
+      <b>זוגות שנבדקו</b><span>${R.pairs.length}</span>
+      ${n3?`<b style="color:var(--bad)">אסור לשלב</b><span>${n3}</span>`:''}
+      ${n2?`<b style="color:var(--warn)">דורש זהירות</b><span>${n2}</span>`:''}
+      ${n1?`<b>לשים לב</b><span>${n1}</span>`:''}
+      <b style="color:var(--ok)">ללא אזהרה בעלון</b><span>${clean.length}</span></div></div>`;
+    hit.forEach(p=>{const S=SEV[p.sev];const srcs=[...new Set(p.hits.map(x=>x.src))];const vias=[...new Set(p.hits.filter(x=>x.via).map(x=>x.other+' שייכת ל'+x.via))];
+      h+=`<div class="card" style="border-right:5px solid ${S.c==='bad'?'var(--bad)':S.c==='warn'?'#f59e0b':'#cbd5d3'}">
+      <div class="row between"><h2 style="margin:0">${esc(p.a)} + ${esc(p.b)}</h2><span class="tag ${S.c}">${S.t}</span></div>
+      ${p.eff.length?`<h3>מה עלול לקרות</h3><ul style="margin:0;padding-inline-start:20px">${p.eff.map(e=>`<li>${esc(e)}</li>`).join('')}</ul>`:''}
+      <h3>מה לעשות</h3><div>${S.do}</div>
+      <p class="muted small" style="margin-bottom:0">מקור: העלון של ${srcs.map(esc).join(' ושל ')}${vias.length?` (ההתאמה לפי קבוצה: ${vias.map(esc).join('; ')})`:''}</p>
+      <details class="sec"><summary>הטקסט המקורי מהעלון (${p.hits.length})</summary>
+        ${p.hits.slice(0,4).map(x=>`<div class="snip" style="padding:0 13px 8px">${hl(x.s.slice(0,500),x.t)}</div>`).join('')}
+        <div style="padding:0 13px 10px"><a class="small" href="${trLink(p.hits.slice(0,4).map(x=>x.s).join(' '))}" target="_blank" rel="noopener">🌐 תרגום לעברית</a></div></details></div>`});
+    if(clean.length)h+=`<details class="sec" style="background:#fff"><summary>✅ ללא אזהרה בעלונים (${clean.length})</summary><div style="padding:0 13px 10px">${clean.map(p=>`<div class="small">${esc(p.a)} + ${esc(p.b)}</div>`).join('')}</div></details>`;
+    if(R.missing.length)h+=`<div class="alert info"><span class="ic">🔍</span><div class="small">לא נמצא עלון עבור: ${R.missing.map(esc).join(', ')}. תרופות אלה נבדקו רק לפי העלונים של התרופות האחרות – כדאי לבדוק אותן עם רוקח.</div></div>`;
+    h+=`<p class="muted small">נבדק ב-${R.at}</p>`;
+  }
+  h+=`<p class="disc">⚠️ הבדיקה אוטומטית, לפי העלונים האמריקאיים (openFDA). היא מוצאת רק את מה שכתוב בעלונים, ולא מחליפה בדיקה של רוקח או רופא. "ללא אזהרה" לא מבטיח שאין התנגשות. אין להפסיק או לשנות טיפול בלי להתייעץ.</p>`;
+  $('#main').innerHTML=h;
+}
+function hl(s,t){return esc(s).replace(new RegExp('\\b('+t.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+')\\b','ig'),'<span class="hit">$1</span>')}
 function allergyConflicts(){
   const al=(state.profile.allergies||[]).map(a=>a.toLowerCase().trim()).filter(a=>a.length>=3);const out=[];
   state.meds.filter(m=>m.active!==false).forEach(m=>{const hay=(m.name+' '+(m.ingredient||'')+' '+ingOf(m)).toLowerCase();
