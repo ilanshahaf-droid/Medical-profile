@@ -25,6 +25,8 @@ button,input,select,textarea{font-family:inherit;font-size:16px}
 header.top{position:sticky;top:0;z-index:20;background:linear-gradient(135deg,var(--pri),#0d9488);color:#fff;padding:calc(env(safe-area-inset-top) + 14px) 18px 14px;display:flex;align-items:center;gap:10px;box-shadow:0 2px 12px rgba(0,0,0,.12)}
 header.top h1{font-size:19px;margin:0;font-weight:600;flex:1}
 header.top .sync{font-size:12px;opacity:.85}
+#profBtn{background:rgba(255,255,255,.18);color:#fff;border:1px solid rgba(255,255,255,.35);border-radius:999px;padding:5px 11px;font-size:13px;cursor:pointer;max-width:42vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+header.top h1{min-width:0}
 main{padding:14px 14px 150px;max-width:720px;margin:0 auto}
 nav.tabs{position:fixed;bottom:0;left:0;right:0;z-index:20;background:#fff;border-top:1px solid var(--line);display:flex;padding-bottom:env(safe-area-inset-bottom)}
 nav.tabs button{flex:1;background:none;border:0;padding:9px 2px 8px;color:var(--muted);font-size:12px;display:flex;flex-direction:column;align-items:center;gap:3px;cursor:pointer}
@@ -130,6 +132,7 @@ details.sec .txt{padding:0 13px 12px;font-size:14px;line-height:1.55;white-space
   <header class="top">
     <span style="font-size:24px">🩺</span>
     <h1 id="hdrTitle">היום</h1>
+    <button id="profBtn" class="hidden" onclick="openProfiles()"></button>
     <span class="sync" id="syncState"></span>
   </header>
   <main id="main"></main>
@@ -150,7 +153,7 @@ details.sec .txt{padding:0 13px 12px;font-size:14px;line-height:1.55;white-space
 const SB_URL='https://pznpibrlcbjpcoxagxns.supabase.co';
 const SB_KEY='sb_publishable_PdsDUQ0Sy5if_s3p5EKbJA_E_HDfTwN';
 const TABLE='med_profile';
-const APP_VER='1.3.0';
+const APP_VER='1.4.0';
 const sb=supabase.createClient(SB_URL,SB_KEY);
 
 /* Brand names common in Israel (Hebrew + English) -> active ingredient as written in US labels */
@@ -317,38 +320,187 @@ $('#gBtn').onclick=()=>sb.auth.signInWithOAuth({provider:'google',options:{redir
 $('#inBtn').onclick=async()=>{const {error}=await sb.auth.signInWithPassword({email:$('#email').value.trim(),password:$('#pass').value});if(error)$('#loginMsg').textContent='שגיאה: '+error.message};
 $('#upBtn').onclick=async()=>{const {error}=await sb.auth.signUp({email:$('#email').value.trim(),password:$('#pass').value,options:{emailRedirectTo:location.origin+location.pathname}});$('#loginMsg').textContent=error?'שגיאה: '+error.message:'נשלח אליך מייל לאישור ההרשמה'};
 
+/* ================= PROFILES & SYNC (v1.4: shared profiles) ================= */
+let profiles=[], curPid=null, rev=0, dirty=false, chan=null, pushing=false;
+const LSP=pid=>'medprof_p_'+pid;
+const curKey=()=>'medprof_cur_'+user.id;
+const listKey=()=>'medprof_plist_'+user.id;
+(function(){const j=new URLSearchParams(location.search).get('join');if(j){localStorage.setItem('medprof_join',j.toUpperCase());history.replaceState(null,'',location.pathname)}})();
+
 async function startApp(){
   $('#loginView').classList.add('hidden');$('#appView').classList.remove('hidden');
-  let local=null;try{local=JSON.parse(localStorage.getItem(LS()))}catch(e){}
-  state=local||blank();
-  render();
   setSync('טוען…');
-  const {data,error}=await sb.from(TABLE).select('data,updated_at').eq('user_id',user.id).maybeSingle();
+  const ok=await loadProfiles();
+  const jc=localStorage.getItem('medprof_join');
+  if(jc&&ok){localStorage.removeItem('medprof_join');if(await joinCode(jc))return}
+  if(ok&&!profiles.length)await migrateLegacy();
+  if(!profiles.length){state=null;curPid=null;updHeader();render();setSync(ok?'':'לא מחובר לענן');return}
+  let pid=localStorage.getItem(curKey());if(!profiles.find(p=>p.id===pid))pid=profiles[0].id;
+  await openProfile(pid);
+}
+async function loadProfiles(){
+  const {data,error}=await sb.from('med_profiles').select('id,name,owner,created_at').order('created_at');
+  if(error){try{profiles=JSON.parse(localStorage.getItem(listKey())||'[]')}catch(e){profiles=[]}return false}
+  profiles=data||[];localStorage.setItem(listKey(),JSON.stringify(profiles));return true;
+}
+/* v1.0–1.3 kept one profile per user in med_profile: move it into the first shared-capable profile */
+async function migrateLegacy(){
+  let legacy=null;
+  const {data:old}=await sb.from(TABLE).select('data').eq('user_id',user.id).maybeSingle();
+  if(old&&old.data)legacy=old.data;
+  let local=null;try{local=JSON.parse(localStorage.getItem(LS()))}catch(e){}
+  if(local&&(!legacy||(local.updatedAt||0)>(legacy.updatedAt||0)))legacy=local;
+  if(!legacy||!((legacy.meds||[]).length||(legacy.profile&&legacy.profile.fullName)))return;
+  const nm=(legacy.profile&&legacy.profile.fullName)||'הפרופיל שלי';
+  const {error}=await sb.rpc('create_med_profile',{p_name:nm,p_data:legacy});
+  if(!error)await loadProfiles();
+}
+async function openProfile(pid){
+  if(chan){sb.removeChannel(chan);chan=null}
+  curPid=pid;localStorage.setItem(curKey(),pid);
+  let local=null;try{local=JSON.parse(localStorage.getItem(LSP(pid)))}catch(e){}
+  state=Object.assign(blank(),local?local.data:{});rev=local?local.rev||0:0;dirty=local?!!local.dirty:false;
+  ixResult=null;updHeader();render();
+  const {data,error}=await sb.from('med_profiles').select('data,rev,name').eq('id',pid).maybeSingle();
   if(error){setSync('לא מחובר לענן');return}
-  if(data&&data.data){
-    const cloud=data.data;
-    if(!local||(cloud.updatedAt||0)>=(local.updatedAt||0)){
-      if(local&&local.meds&&local.meds.length&&(cloud.meds||[]).length<local.meds.length){
-        localStorage.setItem(LS()+'_backup_'+Date.now(),JSON.stringify(local));
-      }
-      state=Object.assign(blank(),cloud);
-      localStorage.setItem(LS(),JSON.stringify(state));
-    }else{pushCloud()}
-  }else if(local){pushCloud()}
-  setSync('✓ מסונכרן');
-  render();
+  if(!data){toast('אין לך גישה לפרופיל הזה');await loadProfiles();if(profiles.length)return openProfile(profiles[0].id);state=null;render();return}
+  applyRemote(data);
+  chan=sb.channel('medp_'+pid).on('postgres_changes',{event:'UPDATE',schema:'public',table:'med_profiles',filter:'id=eq.'+pid},p=>{
+    if(p.new&&p.new.rev>rev&&!pushing){applyRemote(p.new);toast('התעדכן מהטלפון השני')}
+  }).subscribe();
   checkNotify();
 }
+function applyRemote(row){
+  const p=profiles.find(x=>x.id===curPid);if(p&&row.name){p.name=row.name;updHeader()}
+  if(dirty){state=mergeData(state,row.data||{});rev=row.rev;cacheLocal();render();pushCloud()}
+  else{state=Object.assign(blank(),row.data||{});rev=row.rev;cacheLocal();render();setSync('✓ מסונכרן')}
+}
+function cacheLocal(){if(curPid)localStorage.setItem(LSP(curPid),JSON.stringify({data:state,rev,dirty}))}
 function setSync(t){$('#syncState').textContent=t}
 function save(){
-  state.updatedAt=Date.now();
-  localStorage.setItem(LS(),JSON.stringify(state));
+  state.updatedAt=Date.now();dirty=true;cacheLocal();
   setSync('שומר…');
   clearTimeout(saveTimer);saveTimer=setTimeout(pushCloud,900);
 }
-async function pushCloud(){
-  const {error}=await sb.from(TABLE).upsert({user_id:user.id,data:state,updated_at:new Date().toISOString()});
-  setSync(error?'⚠ לא נשמר בענן':'✓ מסונכרן');
+async function pushCloud(tries=0){
+  if(!curPid||!state)return;const pid=curPid;pushing=true;
+  const {data,error}=await sb.from('med_profiles').update({data:state,rev:rev+1,updated_at:new Date().toISOString()}).eq('id',pid).eq('rev',rev).select('rev');
+  if(pid!==curPid){pushing=false;return}
+  if(error){pushing=false;setSync('⚠ לא נשמר בענן');return}
+  if(!data||!data.length){ /* someone else saved first: merge and try again */
+    const {data:row}=await sb.from('med_profiles').select('data,rev').eq('id',pid).maybeSingle();
+    pushing=false;
+    if(!row){setSync('⚠ אין גישה לפרופיל');return}
+    state=mergeData(state,row.data||{});rev=row.rev;cacheLocal();render();
+    if(tries<4)return pushCloud(tries+1);setSync('⚠ לא נשמר בענן');return;
+  }
+  rev=data[0].rev;dirty=false;pushing=false;cacheLocal();setSync('✓ מסונכרן');
+}
+/* merge two versions of the same profile: newest change of each medicine wins, taken-marks are combined */
+function mergeData(a,b){
+  a=Object.assign(blank(),a);b=Object.assign(blank(),b);
+  const del=new Set([...(a.deleted||[]),...(b.deleted||[])]);
+  const map={};[...(b.meds||[]),...(a.meds||[])].forEach(m=>{if(del.has(m.id))return;const o=map[m.id];if(!o||(m.mt||0)>=(o.mt||0))map[m.id]=m});
+  const meds=[],seen=new Set();[...(a.meds||[]),...(b.meds||[])].forEach(m=>{if(map[m.id]&&!seen.has(m.id)){seen.add(m.id);meds.push(map[m.id])}});
+  const unlog={...(b.unlog||{})};for(const k in (a.unlog||{}))unlog[k]=Math.max(unlog[k]||0,a.unlog[k]);
+  const log={...(b.log||{})};for(const k in (a.log||{}))log[k]=Math.max(log[k]||0,a.log[k]);
+  for(const k in unlog)if(log[k]&&unlog[k]>log[k])delete log[k];
+  const profile=((a.profile||{})._t||0)>=((b.profile||{})._t||0)?a.profile:b.profile;
+  return{profile,meds,log,unlog,deleted:[...del].slice(-300),updatedAt:Math.max(a.updatedAt||0,b.updatedAt||0)};
+}
+
+/* ---- header switcher & profiles sheet ---- */
+function updHeader(){const p=profiles.find(x=>x.id===curPid);const b=$('#profBtn');
+  if(!p){b.classList.add('hidden');return}b.classList.remove('hidden');b.textContent='👤 '+p.name+' ▾'}
+function openProfiles(){
+  sheet(`<h2>הפרופילים שלי</h2>
+  ${profiles.map(p=>`<div class="dose" style="cursor:pointer" onclick="closeSheet();openProfile('${p.id}')">
+    <span style="font-size:22px">${p.id===curPid?'🟢':'⚪'}</span><div class="n"><div style="font-weight:600">${esc(p.name)}</div>
+    <div class="muted small">${p.owner===user.id?'הפרופיל נוצר על ידך':'משותף איתך'}</div></div></div>`).join('')}
+  <h3>פרופיל חדש</h3>
+  <div class="row"><input id="newPName" placeholder="שם, למשל: איילה"><button class="btn sm" onclick="newProfile()">יצירה</button></div>
+  <h3>הצטרפות לפרופיל של מישהו אחר</h3>
+  <div class="row"><input id="joinCodeIn" placeholder="קוד בן 6 תווים" dir="ltr" style="text-transform:uppercase;letter-spacing:3px"><button class="btn sm" onclick="joinCode($('#joinCodeIn').value)">הצטרפות</button></div>`)}
+async function newProfile(nameEl){
+  const name=($(nameEl||'#newPName').value||'').trim();if(!name)return toast('צריך שם לפרופיל');
+  const {data:pid,error}=await sb.rpc('create_med_profile',{p_name:name,p_data:{profile:{fullName:name,allergies:[],conditions:[]},meds:[],log:{}}});
+  if(error)return toast('שגיאה: '+error.message);
+  closeSheet();await loadProfiles();await openProfile(pid);tab='profile';render();toast('נוצר פרופיל חדש ✓');
+}
+async function joinCode(code,silent){
+  code=(code||'').trim().toUpperCase();if(!code)return false;
+  const {data:pid,error}=await sb.rpc('join_med_profile',{p_code:code});
+  if(error){toast(/expired|invalid/.test(error.message)?'הקוד לא תקין או שפג תוקפו':'שגיאה: '+error.message);return false}
+  closeSheet();await loadProfiles();await openProfile(pid);
+  const p=profiles.find(x=>x.id===pid);toast('הצטרפת לפרופיל '+(p?p.name:'')+' ✓');return true;
+}
+function renderOnboarding(){
+  $('#hdrTitle').textContent='ברוכים הבאים';$('#fab').classList.add('hidden');
+  $('#main').innerHTML=`<div class="card"><h2>יצירת פרופיל רפואי</h2><p class="muted small">פרופיל משלך, או של מי שאתה עוזר לו (למשל ילד או הורה).</p>
+   <div class="row"><input id="obName" placeholder="שם בעל הפרופיל"><button class="btn" onclick="newProfile('#obName')">יצירה</button></div></div>
+   <div class="card"><h2>קיבלת קוד הזמנה?</h2><p class="muted small">מישהו שיתף איתך פרופיל – הזן את הקוד שקיבלת.</p>
+   <div class="row"><input id="obCode" placeholder="קוד בן 6 תווים" dir="ltr" style="text-transform:uppercase;letter-spacing:3px"><button class="btn" onclick="joinCode($('#obCode').value)">הצטרפות</button></div></div>
+   <div class="card"><div class="row between"><span class="muted small">מחובר: <span dir="ltr">${esc(user.email||'')}</span></span><button class="btn sm bad" onclick="sb.auth.signOut({scope:'local'})">התנתקות</button></div></div>`;
+}
+
+/* ---- sharing card (profile tab) ---- */
+async function loadMembers(){
+  const box=$('#membersBox');if(!box)return;
+  const {data,error}=await sb.from('med_profile_members').select('user_id,role,email,joined_at').eq('profile_id',curPid).order('joined_at');
+  if(error){box.innerHTML='<p class="muted small">אין חיבור לענן</p>';return}
+  const p=profiles.find(x=>x.id===curPid);const iOwn=p&&p.owner===user.id;
+  box.innerHTML=data.map(m=>`<div class="dose"><span style="font-size:20px">${m.role==='owner'?'👑':'👥'}</span><div class="n">
+    <div dir="ltr" style="text-align:right">${esc(m.email||'משתמש')}${m.user_id===user.id?' <span class="muted small">(את/ה)</span>':''}</div>
+    <div class="muted small">${m.role==='owner'?'יצר/ה את הפרופיל':'משותף – רואה ועורך'}</div></div>
+    ${iOwn&&m.role!=='owner'?`<button class="btn sm bad" onclick="removeMember('${m.user_id}','${esc(m.email||'')}')">הסרה</button>`:''}</div>`).join('');
+}
+async function removeMember(uid,email){
+  if(!confirm(`להסיר את ${email||'המשתמש'} מהפרופיל? הוא לא יוכל לראות אותו יותר.`))return;
+  const {error}=await sb.from('med_profile_members').delete().eq('profile_id',curPid).eq('user_id',uid);
+  if(error)return toast('שגיאה: '+error.message);toast('הוסר ✓');loadMembers();
+}
+async function makeInvite(){
+  const {data:code,error}=await sb.rpc('create_med_invite',{p_profile:curPid});
+  if(error)return toast('שגיאה: '+error.message);
+  const p=profiles.find(x=>x.id===curPid);
+  const link=location.origin+location.pathname+'?join='+code;
+  const text=`הוזמנת לפרופיל הרפואי "${p?p.name:''}" באפליקציה "הפרופיל הרפואי שלי".\nלהצטרפות: ${link}\nאו הזן את הקוד ${code} (בתוקף 7 ימים).`;
+  sheet(`<h2>הזמנה לפרופיל ${esc(p?p.name:'')}</h2>
+  <p class="muted">שלח את הקישור או את הקוד. מי שיצטרף יוכל לראות ולערוך את כל הפרופיל.</p>
+  <div style="text-align:center;font-size:38px;font-weight:700;letter-spacing:8px;direction:ltr;margin:14px 0;color:var(--pri)">${code}</div>
+  <p class="muted small" style="text-align:center">הקוד בתוקף 7 ימים</p>
+  <div class="row" style="gap:8px"><button class="btn" style="flex:1" onclick="shareInvite()">📤 שליחה</button><button class="btn sec" onclick="navigator.clipboard.writeText(INV);toast('הועתק ✓')">העתקה</button></div>`);
+  window.INV=text;
+}
+async function shareInvite(){try{if(navigator.share)await navigator.share({text:INV});else{await navigator.clipboard.writeText(INV);toast('הועתק – הדבק בוואטסאפ')}}catch(e){}}
+async function renameProfile(v){v=(v||'').trim();if(!v)return;
+  const {error}=await sb.from('med_profiles').update({name:v}).eq('id',curPid);
+  if(error)return toast('שגיאה: '+error.message);const p=profiles.find(x=>x.id===curPid);if(p)p.name=v;localStorage.setItem(listKey(),JSON.stringify(profiles));updHeader();toast('השם עודכן ✓')}
+async function leaveProfile(){
+  const p=profiles.find(x=>x.id===curPid);
+  if(!confirm(`לעזוב את הפרופיל "${p.name}"? הוא יישאר אצל שאר המשתתפים.`))return;
+  const {error}=await sb.from('med_profile_members').delete().eq('profile_id',curPid).eq('user_id',user.id);
+  if(error)return toast('שגיאה: '+error.message);
+  localStorage.removeItem(LSP(curPid));await loadProfiles();if(profiles.length)openProfile(profiles[0].id);else{state=null;curPid=null;updHeader();render()}
+}
+async function deleteProfile(){
+  const p=profiles.find(x=>x.id===curPid);
+  if(!confirm(`למחוק את הפרופיל "${p.name}" לצמיתות? כל המידע והתרופות יימחקו אצל כל המשתתפים, ואי אפשר לשחזר.`))return;
+  if(prompt('כדי לאשר, הקלד את שם הפרופיל:')!==p.name)return toast('המחיקה בוטלה');
+  const {error}=await sb.from('med_profiles').delete().eq('id',curPid);
+  if(error)return toast('שגיאה: '+error.message);
+  localStorage.removeItem(LSP(curPid));await loadProfiles();if(profiles.length)openProfile(profiles[0].id);else{state=null;curPid=null;updHeader();render()}
+}
+function sharingCard(){
+  const p=profiles.find(x=>x.id===curPid);if(!p)return'';const iOwn=p.owner===user.id;
+  return `<div class="card"><h2>👥 שיתוף הפרופיל</h2>
+  <label class="f"><span>שם הפרופיל</span><input value="${esc(p.name)}" onchange="renameProfile(this.value)"></label>
+  <h3>מי מחובר לפרופיל</h3><div id="membersBox"><p class="muted small">טוען…</p></div>
+  <button class="btn block" style="margin-top:10px" onclick="makeInvite()">➕ הזמנת אדם לפרופיל</button>
+  <div class="row wrap" style="gap:8px;margin-top:10px">
+   <button class="btn sm sec" onclick="openProfiles()">🔄 מעבר לפרופיל אחר / פרופיל חדש</button>
+   ${iOwn?`<button class="btn sm bad" onclick="deleteProfile()">מחיקת הפרופיל</button>`:`<button class="btn sm bad" onclick="leaveProfile()">עזיבת הפרופיל</button>`}
+  </div></div>`;
 }
 
 /* ================= STOCK LOGIC ================= */
@@ -414,7 +566,7 @@ async function checkNotify(){
   const k='medprof_notified_'+dkey(new Date()); if(localStorage.getItem(k))return;
   localStorage.setItem(k,'1');
   const body=low.map(m=>m.name+' – '+stockLine(m)).join('\n');
-  try{const reg=await navigator.serviceWorker.getRegistration();if(reg)reg.showNotification('צריך לחדש מלאי תרופות',{body,icon:'icon-192.png',dir:'rtl',lang:'he'});else new Notification('צריך לחדש מלאי תרופות',{body})}catch(e){}
+  try{const reg=await navigator.serviceWorker.getRegistration();if(reg)reg.showNotification('צריך לחדש מלאי תרופות'+(profiles.length>1&&profiles.find(x=>x.id===curPid)?' – '+profiles.find(x=>x.id===curPid).name:''),{body,icon:'icon-192.png',dir:'rtl',lang:'he'});else new Notification('צריך לחדש מלאי תרופות',{body})}catch(e){}
 }
 const fmtN=n=>Number.isInteger(n)?n:n.toFixed(1);
 function icsFor(m){
@@ -431,7 +583,8 @@ const TITLES={today:'היום',meds:'הטיפול התרופתי שלי',ix:'ב�
 document.querySelectorAll('nav.tabs button').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;render();window.scrollTo(0,0)});
 $('#fab').onclick=()=>openMedForm();
 function render(){
-  if(!state)return;
+  if(!user)return;
+  if(!state){document.querySelectorAll('nav.tabs button').forEach(b=>b.classList.remove('on'));renderOnboarding();return}
   state.meds.forEach(normMed);
   document.querySelectorAll('nav.tabs button').forEach(b=>b.classList.toggle('on',b.dataset.tab===tab));
   $('#hdrTitle').textContent=TITLES[tab];
@@ -489,12 +642,13 @@ function renderToday(){
 }
 const PERIODS=[{id:'m',name:'בוקר',ic:'☀️',from:'04:00',to:'11:59'},{id:'n',name:'צהריים',ic:'🌤️',from:'12:00',to:'16:59'},{id:'e',name:'ערב',ic:'🌙',from:'17:00',to:'21:59'},{id:'l',name:'לילה',ic:'🌌',from:'22:00',to:'03:59'}];
 function periodOf(t){if(t>='04:00'&&t<'12:00')return'm';if(t>='12:00'&&t<'17:00')return'n';if(t>='17:00'&&t<'22:00')return'e';return'l'}
-function markPeriod(keys,unmark){keys.split(',').forEach(k=>{if(unmark)delete state.log[k];else if(!state.log[k])state.log[k]=Date.now()});pruneLog();save();render()}
-function toggleTaken(k){if(state.log[k])delete state.log[k];else state.log[k]=Date.now();pruneLog();save();render()}
+function markPeriod(keys,unmark){keys.split(',').forEach(k=>{if(unmark)unmarkKey(k);else if(!state.log[k])state.log[k]=Date.now()});pruneLog();save();render()}
+function unmarkKey(k){delete state.log[k];(state.unlog=state.unlog||{})[k]=Date.now()}
+function toggleTaken(k){if(state.log[k])unmarkKey(k);else state.log[k]=Date.now();pruneLog();save();render()}
 function takePrn(id){const m=state.meds.find(x=>x.id===id);const dk=dkey(new Date());state.log[dk+'|'+id+'|prn'+Date.now()]=Date.now();
-  (m.prnItems||[]).forEach(it=>{const pt=ptById(m,it.p);if(hasStock(pt))pt.stock=Math.max(0,r2(num(pt.stock)-num(it.n)))});
+  (m.prnItems||[]).forEach(it=>{const pt=ptById(m,it.p);if(hasStock(pt))pt.stock=Math.max(0,r2(num(pt.stock)-num(it.n)))});m.mt=Date.now();
   save();render();toast('נרשם ✓')}
-function pruneLog(){const lim=new Date();lim.setDate(lim.getDate()-90);const lk=dkey(lim);for(const k in state.log)if(k.slice(0,10)<lk)delete state.log[k]}
+function pruneLog(){const lim=new Date();lim.setDate(lim.getDate()-90);const lk=dkey(lim);for(const k in state.log)if(k.slice(0,10)<lk)delete state.log[k];for(const k in (state.unlog||{}))if(k.slice(0,10)<lk)delete state.unlog[k]}
 
 function scheduleText(m){
   if(m.freq==='prn')return'לפי הצורך: '+itemsText(m,m.prnItems);
@@ -651,7 +805,7 @@ function saveMed(id){
   const now=new Date().toISOString();
   const pillTypes=F.pills.map(p=>({id:p.id,val:p.val===''?'':num(p.val),stock:p.stock===''||p.stock==null?'':num(p.stock),stockAt:p.stock===''||p.stock==null?null:now}));
   const su=$('#fStrU').value,unit=$('#fUnit').value;
-  const o={name,ingredient:$('#fIng').value.trim().toLowerCase(),unit,strengthUnit:su,freq,days:freq==='weekly'?days:[0,1,2,3,4,5,6],
+  const o={mt:Date.now(),name,ingredient:$('#fIng').value.trim().toLowerCase(),unit,strengthUnit:su,freq,days:freq==='weekly'?days:[0,1,2,3,4,5,6],
     pillTypes,schedule:sched,prnItems,times:sched.map(e=>e.time),
     strength:pillTypes.filter(p=>p.val!=='').map(p=>fmtN(p.val)+' '+su).join(' / '),
     howTo:$('#fHow').value.trim(),purpose:$('#fPur').value.trim(),doctor:$('#fDoc').value.trim(),startDate:$('#fStart').value,
@@ -662,7 +816,7 @@ function saveMed(id){
   save();closeSheet();render();toast('נשמר ✓');
 }
 function delMed(id){const m=state.meds.find(x=>x.id===id);if(!confirm(`למחוק את "${m.name}" לגמרי? (אפשר במקום זה לסמן שהתרופה הופסקה)`))return;
-  state.meds=state.meds.filter(x=>x.id!==id);save();closeSheet();render()}
+  state.meds=state.meds.filter(x=>x.id!==id);(state.deleted=state.deleted||[]).push(id);save();closeSheet();render()}
 function openRefill(id){const m=normMed(state.meds.find(x=>x.id===id));const multi=m.pillTypes.length>1;
   sheet(`<h2>מילוי מלאי – ${esc(m.name)}</h2>
   ${multi?`<label class="f"><span>איזה מינון?</span><select id="rPt" onchange="refUi('${id}')">${m.pillTypes.map(p=>`<option value="${p.id}">${esc(ptLabel(m,p))}</option>`).join('')}</select></label>`:`<input type="hidden" id="rPt" value="${m.pillTypes[0].id}">`}
@@ -677,7 +831,7 @@ function refUi(id){const m=state.meds.find(x=>x.id===id);const pt=ptById(m,$('#r
   $('#rCur').innerHTML='כרגע במלאי (משוער): <b>'+(hasStock(pt)?fmtN(estStockPt(m,pt)):'לא הוזן')+'</b>'}
 function doRefill(id){const m=state.meds.find(x=>x.id===id);const pt=ptById(m,$('#rPt').value);const add=$('#rAdd').value,set=$('#rSet').value;
   if(set!==''){pt.stock=num(set)}else if(add!==''){pt.stock=(hasStock(pt)?estStockPt(m,pt):0)+num(add)}else return toast('לא הוזנה כמות');
-  pt.stockAt=new Date().toISOString();save();closeSheet();render();toast('המלאי עודכן ✓')}
+  pt.stockAt=new Date().toISOString();m.mt=Date.now();save();closeSheet();render();toast('המלאי עודכן ✓')}
 function guessIng(name){
   const n=(name||'').trim().toLowerCase().replace(/[׳']/g,"'");if(!n)return'';
   if(DRUG_MAP[n])return DRUG_MAP[n];
@@ -860,7 +1014,8 @@ function renderProfile(){
   <div class="grid2">${f('emName','שם')}${f('emRel','קרבה')}</div>${f('emPhone','טלפון','tel','','dir="ltr"')}
   <label class="f"><span>הערות נוספות</span><textarea data-p="notes">${esc(p.notes||'')}</textarea></label>
   </div>
-  <div class="card"><h2>שיתוף וגיבוי</h2>
+  ${sharingCard()}
+  <div class="card"><h2>הדפסה וגיבוי</h2>
   <div class="row wrap" style="gap:8px">
    <button class="btn sec" onclick="printCard()">🖨️ סיכום רפואי להדפסה / PDF</button>
    <button class="btn sec" onclick="exportJson()">⬇️ גיבוי לקובץ</button>
@@ -868,13 +1023,14 @@ function renderProfile(){
   </div></div>
   <div class="card"><div class="row between"><span class="muted small">מחובר: <span dir="ltr">${esc(user.email||'')}</span> · גרסה ${APP_VER}</span><button class="btn sm bad" onclick="sb.auth.signOut({scope:'local'})">התנתקות</button></div></div>`;
   $('#main').innerHTML=h;
-  document.querySelectorAll('[data-p]').forEach(el=>el.addEventListener('change',()=>{state.profile[el.dataset.p]=el.value;save()}));
+  document.querySelectorAll('[data-p]').forEach(el=>el.addEventListener('change',()=>{state.profile[el.dataset.p]=el.value;state.profile._t=Date.now();save()}));
+  loadMembers();
 }
-function addList(k){const i=$('#add_'+k);const v=i.value.trim();if(!v)return;(state.profile[k]=state.profile[k]||[]).push(v);save();renderProfile()}
-function rmList(k,i){state.profile[k].splice(i,1);save();renderProfile()}
+function addList(k){const i=$('#add_'+k);const v=i.value.trim();if(!v)return;(state.profile[k]=state.profile[k]||[]).push(v);state.profile._t=Date.now();save();renderProfile()}
+function rmList(k,i){state.profile[k].splice(i,1);state.profile._t=Date.now();save();renderProfile()}
 function exportJson(){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(state,null,1)],{type:'application/json'}));a.download='medical-profile-'+dkey(new Date())+'.json';a.click()}
 function importJson(inp){const f=inp.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{try{const d=JSON.parse(r.result);if(!d.meds||!d.profile)throw 0;
-  if(!confirm('לשחזר מהגיבוי? המידע הנוכחי יוחלף.'))return;localStorage.setItem(LS()+'_backup_'+Date.now(),JSON.stringify(state));state=Object.assign(blank(),d);save();render();toast('שוחזר ✓')}catch(e){toast('קובץ לא תקין')}};r.readAsText(f)}
+  if(!confirm('לשחזר מהגיבוי? המידע הנוכחי יוחלף.'))return;localStorage.setItem(LS()+'_backup_'+Date.now(),JSON.stringify(state));state=Object.assign(blank(),d);const T=Date.now();state.meds.forEach(m=>m.mt=T);state.profile._t=T;save();render();toast('שוחזר ✓')}catch(e){toast('קובץ לא תקין')}};r.readAsText(f)}
 function printCard(){
   const p=state.profile,act=state.meds.filter(m=>m.active!==false);
   $('#printCard').innerHTML=`<h2>סיכום רפואי – ${esc(p.fullName||'')}</h2>
