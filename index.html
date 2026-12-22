@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>הפרופיל הרפואי שלי</title>
 <meta name="theme-color" content="#0f766e">
-<link rel="manifest" href="manifest.json">
-<link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="manifest" href="manifest.json?v=2">
+<link rel="icon" href="icon2.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon2-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600;700&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -166,7 +166,7 @@ table.wk td.wk-per{text-align:right;font-weight:600;color:var(--pri);padding:8px
 const SB_URL='https://pznpibrlcbjpcoxagxns.supabase.co';
 const SB_KEY='sb_publishable_PdsDUQ0Sy5if_s3p5EKbJA_E_HDfTwN';
 const TABLE='med_profile';
-const APP_VER='1.6.2';
+const APP_VER='1.6.3';
 const sb=supabase.createClient(SB_URL,SB_KEY);
 
 /* Brand names common in Israel (Hebrew + English) -> active ingredient as written in US labels */
@@ -637,7 +637,7 @@ async function checkNotify(){
   const k='medprof_notified_'+dkey(new Date()); if(localStorage.getItem(k))return;
   localStorage.setItem(k,'1');
   const body=low.map(m=>m.name+' – '+stockLine(m)).join('\n');
-  try{const reg=await navigator.serviceWorker.getRegistration();if(reg)reg.showNotification('צריך לחדש מלאי תרופות'+(profiles.length>1&&profiles.find(x=>x.id===curPid)?' – '+profiles.find(x=>x.id===curPid).name:''),{body,icon:'icon-192.png',dir:'rtl',lang:'he'});else new Notification('צריך לחדש מלאי תרופות',{body})}catch(e){}
+  try{const reg=await navigator.serviceWorker.getRegistration();if(reg)reg.showNotification('צריך לחדש מלאי תרופות'+(profiles.length>1&&profiles.find(x=>x.id===curPid)?' – '+profiles.find(x=>x.id===curPid).name:''),{body,icon:'icon2-192.png',dir:'rtl',lang:'he'});else new Notification('צריך לחדש מלאי תרופות',{body})}catch(e){}
 }
 const fmtN=n=>Number.isInteger(n)?n:n.toFixed(1);
 function icsFor(m){
