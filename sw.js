@@ -11,3 +11,6 @@ self.addEventListener('push',e=>{let d={};try{d=e.data.json()}catch(x){d={title:
 self.addEventListener('notificationclick',e=>{e.notification.close();const D=e.notification.data||{};
  let url=D.url||'./';if(e.action==='taken'&&D.take)url='./?take='+encodeURIComponent(D.take.pid+'~'+D.take.keys.join(','));
  e.waitUntil(clients.matchAll({type:'window',includeUncontrolled:true}).then(cs=>{for(const c of cs){if('focus' in c){c.postMessage({type:'nav',url});return c.focus()}}return clients.openWindow(url)}))});
+
+self.addEventListener('pushsubscriptionchange',e=>{const o=e.oldSubscription&&e.oldSubscription.options;if(!o)return;
+ e.waitUntil(self.registration.pushManager.subscribe(o).catch(()=>{}))});

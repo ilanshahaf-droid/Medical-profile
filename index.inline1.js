@@ -177,6 +177,7 @@ function b64u8(s){s=s.replace(/-/g,'+').replace(/_/g,'/');s+='='.repeat((4-s.len
 async function loadRemPref(force){
   if(!curPid)return;
   if(force||remPid!==curPid||!remPref){remPid=curPid;const {data}=await sb.from('med_reminder_prefs').select('enabled,nudge').eq('profile_id',curPid).maybeSingle();remPref=data||{enabled:false,nudge:true}}
+  if(remPref&&remPref.enabled&&pushOK()&&Notification.permission==='granted'&&pushSynced!==user.id)ensurePushSub().catch(()=>{});
   const el=$('#remBox');if(el)el.innerHTML=remHtml();
 }
 function remHtml(){
@@ -191,17 +192,20 @@ function remHtml(){
     <label class="row" style="gap:8px;margin:6px 0"><input type="checkbox" style="width:auto" ${remPref.nudge?'checked':''} data-csp-onchange="1"><span>תזכורת נוספת אחרי 30 דקות אם עוד לא סומן</span></label>
     <div class="row wrap" style="gap:8px;margin-top:6px"><button class="btn sm sec" data-csp-onclick="2">שליחת התראת בדיקה</button><button class="btn sm ghost" data-csp-onclick="3">כיבוי</button></div>`;
 }
+let pushSynced=null;
+async function ensurePushSub(){
+  const reg=await navigator.serviceWorker.ready;
+  let sub=await reg.pushManager.getSubscription();
+  if(!sub){const {data,error}=await sb.functions.invoke('med-reminders',{body:{action:'key'}});if(error||!data||!data.publicKey)throw new Error('key');
+    sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64u8(data.publicKey)})}
+  const j=sub.toJSON();
+  const {error}=await sb.rpc('register_med_push',{p_endpoint:j.endpoint,p_p256dh:j.keys.p256dh,p_auth:j.keys.auth,p_ua:navigator.userAgent});
+  if(error)throw error;pushSynced=user.id;return true;
+}
 async function enableRem(){
   try{
     const perm=await Notification.requestPermission();if(perm!=='granted')return toast('צריך לאשר התראות בהגדרות הדפדפן');
-    const reg=await navigator.serviceWorker.ready;
-    const {data,error}=await sb.functions.invoke('med-reminders',{body:{action:'key'}});
-    if(error||!data||!data.publicKey)return toast('שגיאה בהפעלה – נסה שוב');
-    let sub=await reg.pushManager.getSubscription();
-    if(!sub)sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64u8(data.publicKey)});
-    const j=sub.toJSON();
-    const r1=await sb.from('med_push_subs').upsert({endpoint:j.endpoint,user_id:user.id,p256dh:j.keys.p256dh,auth:j.keys.auth,ua:navigator.userAgent.slice(0,200),updated_at:new Date().toISOString()});
-    if(r1.error)return toast('שגיאה: '+r1.error.message);
+    await ensurePushSub();
     const r2=await sb.from('med_reminder_prefs').upsert({profile_id:curPid,user_id:user.id,enabled:true,nudge:remPref?remPref.nudge:true,updated_at:new Date().toISOString()});
     if(r2.error)return toast('שגיאה: '+r2.error.message);
     await loadRemPref(true);toast('התזכורות הופעלו ✓');
@@ -209,8 +213,12 @@ async function enableRem(){
 }
 async function setNudge(v){await sb.from('med_reminder_prefs').update({nudge:v,updated_at:new Date().toISOString()}).eq('profile_id',curPid).eq('user_id',user.id);remPref.nudge=v}
 async function disableRem(){await sb.from('med_reminder_prefs').update({enabled:false,updated_at:new Date().toISOString()}).eq('profile_id',curPid).eq('user_id',user.id);await loadRemPref(true);toast('התזכורות כובו')}
-async function testRem(){const {data,error}=await sb.functions.invoke('med-reminders',{body:{action:'test'}});
-  if(error)return toast('שגיאה בשליחה');toast(data&&data.sent?'נשלחה התראת בדיקה ✓':'לא נמצא מכשיר רשום – כבה והפעל מחדש')}
+async function testRem(){
+  if(Notification.permission!=='granted')return toast('ההתראות חסומות בטלפון הזה – צריך לאשר אותן בהגדרות');
+  try{await ensurePushSub()}catch(e){return toast('לא הצלחתי לרשום את המכשיר: '+(e.message||e))}
+  const {data,error}=await sb.functions.invoke('med-reminders',{body:{action:'test'}});
+  if(error)return toast('שגיאה בשליחה');
+  toast(data&&data.sent?'נשלחה התראת בדיקה ✓ (אם לא הגיעה – בדוק את הגדרות ההתראות והסוללה)':'המכשיר לא קיבל את ההתראה – כבה והפעל מחדש את התזכורות')}
 /* opened from a notification: ?take=<pid>~<keys> marks doses as taken, ?p=<pid> opens that profile */
 let pendingNav=null;
 (function(){const sp=new URLSearchParams(location.search);if(sp.get('take')||sp.get('p')){pendingNav={take:sp.get('take'),p:sp.get('p')};history.replaceState(null,'',location.pathname)}})();
